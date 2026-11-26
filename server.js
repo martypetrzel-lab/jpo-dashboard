@@ -13,7 +13,7 @@ import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { attachOpsRadio } from "./radio-server.js";
+
 import { createRssWorker, readRssConfig, shouldIngestRssItemForToday, testRssConnection } from "./rss-worker.js";
 import { shouldIngestPrahaItem } from "./prague-atom.js";
 import { pardubickyAgeClass } from "./pardubicky-rss.js";
@@ -228,9 +228,9 @@ async function authFromRequest(req) {
 
 const FW_ROLE_DEFAULT_PERMISSIONS = {
   public: { canViewOps: false, canUseAudio: false, canUseTalk: false, canEditIncidents: false, canFixGps: false, canCreateReports: false, canManageUsers: false, canViewDiagnostics: false },
-  ops: { canViewOps: true, canUseAudio: true, canUseTalk: true, canEditIncidents: false, canFixGps: false, canCreateReports: false, canManageUsers: false, canViewDiagnostics: false },
-  editor: { canViewOps: true, canUseAudio: false, canUseTalk: true, canEditIncidents: true, canFixGps: true, canCreateReports: true, canManageUsers: false, canViewDiagnostics: false },
-  admin: { canViewOps: true, canUseAudio: true, canUseTalk: true, canEditIncidents: true, canFixGps: true, canCreateReports: true, canManageUsers: true, canViewDiagnostics: true },
+  ops: { canViewOps: true, canUseAudio: true, canUseTalk: false, canEditIncidents: false, canFixGps: false, canCreateReports: false, canManageUsers: false, canViewDiagnostics: false },
+  editor: { canViewOps: true, canUseAudio: false, canUseTalk: false, canEditIncidents: true, canFixGps: true, canCreateReports: true, canManageUsers: false, canViewDiagnostics: false },
+  admin: { canViewOps: true, canUseAudio: true, canUseTalk: false, canEditIncidents: true, canFixGps: true, canCreateReports: true, canManageUsers: true, canViewDiagnostics: true },
   custom: {}
 };
 
@@ -3970,7 +3970,8 @@ await runArchivedReportsAutomation("startup");
 const reportsTimer = setInterval(() => runArchivedReportsAutomation("interval"), 6 * 60 * 60 * 1000);
 
 const server = http.createServer(app);
-attachOpsRadio(server);
+server.on("upgrade", (_req, socket) => { socket.end("HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n"); });
+
 
 await new Promise((resolve, reject) => {
   server.once("error", reject);

@@ -7,7 +7,7 @@ const css=fs.readFileSync(new URL("../public/interface.css",import.meta.url),"ut
 const app=fs.readFileSync(new URL("../public/app.js",import.meta.url),"utf8");
 
 test("workspace navigation exposes the core product areas without duplicating pages",()=>{
-  for(const view of ["overview","events","map","analytics","regions","reports","talk","admin"])
+  for(const view of ["overview","events","map","analytics","regions","reports","admin"])
     assert.match(html,new RegExp(`data-workspace="${view}"`));
   assert.match(app,/const WORKSPACE_VIEWS/);
   assert.match(app,/setWorkspaceView/);

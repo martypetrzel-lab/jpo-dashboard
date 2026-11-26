@@ -30,6 +30,18 @@ async function request(route,body,key=process.env.ESP_API_KEY,header='X-ESP-Key'
   return {status:r.status,data:await r.json()};
 }
 const send=items=>request('/api/ingest/esp',{source:'esp32_firewatch_v1',items});
+
+test('redesigned public app serves its theme and retires Talk assets',async()=>{
+  const page=await fetch(base+'/');
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/redesign\.css/);
+  assert.doesNotMatch(html,/FireWatch Talk|radio\.js|radio\.css|data-workspace="talk"/);
+  const theme=await fetch(base+'/redesign.css');
+  assert.equal(theme.status,200);
+  assert.match(await theme.text(),/prefers-reduced-motion/);
+  for(const asset of ['/radio.js','/radio.css']) assert.equal((await fetch(base+asset)).status,404);
+});
 test('separate ESP key cannot access other-region ingest; existing key cannot send ESP data',async()=>{
   assert.equal((await request('/api/ingest/esp',{source:'esp32_firewatch_v1',items:[event()]},process.env.API_KEY)).status,401);
   assert.equal((await request('/api/ingest',{items:[event()]},process.env.ESP_API_KEY,'X-API-Key')).status,401);

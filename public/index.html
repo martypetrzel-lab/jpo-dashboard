@@ -19,17 +19,19 @@
   >
 
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="radio.css" />
+
   <link rel="stylesheet" href="interface.css" />
+  <link rel="stylesheet" href="redesign.css?v=ember-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
+  <a class="skipLink" href="#workspaceTitle">Přejít na přehled</a>
 
   <button id="mobileSidebarToggle" class="mobileSidebarToggle" type="button">☰ Menu</button>
 
   <aside id="fwSidebar" class="fwSidebar">
     <div class="fwSidebarBrand fwSidebarBrandLogo">
-      <img src="/logo-firewatch-cz.png" alt="FireWatch CZ" class="fwBrandLogoSidebar" />
+      <span class="brandMark" aria-hidden="true"><svg viewBox="0 0 60 80"><path d="M35 3c4 25-19 30-12 46 8-3 12-11 12-19 20 18 25 32 15 47H14C-5 49 20 37 20 18c9 7 10 14 10 20C39 25 38 14 35 3Z" fill="currentColor"/></svg></span><span class="brandType">FIREWATCH<span>CZ / PŘEHLED ZÁSAHŮ</span></span>
     </div>
 
     <nav class="fwSidebarNav" aria-label="FireWatch navigace">
@@ -39,13 +41,12 @@
       <button type="button" data-workspace="analytics" data-scroll-target="statsProCard">Analytika</button>
       <button type="button" data-workspace="regions" data-scroll-target="regionComparisonCard">Porovnání krajů</button>
       <button type="button" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
-      <button type="button" data-workspace="talk" data-scroll-target="talkLauncherCard">FireWatch Talk</button>
       <button type="button" class="supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
       <button type="button" class="adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
     </nav>
 
     <div class="fwSidebarFooter">
-      <span>v2.9 responsive</span>
+      <span>FIREWATCH / 2026</span>
       <small>Neoficiální analytický projekt</small>
     </div>
   </aside>
@@ -54,7 +55,7 @@
   <div class="fwAppShell">
 <header class="topbar">
     <div class="title titleLogo">
-      <img src="/logo-firewatch-cz.png" alt="FireWatch CZ – Přehled a statistiky zásahů JPO" class="fwBrandLogoTop" />
+      <span class="topbarLabel">VEŘEJNÝ PŘEHLED <span>/ ČESKÁ REPUBLIKA</span></span>
     </div>
 
     <div class="actions">
@@ -100,102 +101,29 @@
   <section id="landingPage" class="landingPage">
     <div class="landingHero">
       <div class="landingHeroText">
-        <div class="landingBadge">FireWatch CZ • veřejný přehledový projekt</div>
-        <h1>Veřejné události, mapa, statistiky a týmová komunikace v jednom prostředí.</h1>
-        <p>
-          FireWatch CZ je soukromý webový projekt pro přehledné zobrazování veřejně dostupných
-          informací o událostech jednotek požární ochrany. Nabízí dashboard, mapu, filtrování,
-          statistiky, archiv analytických souhrnů a komunikační modul FireWatch Talk.
-        </p>
-
+        <div class="landingBadge">PŘEHLED. SOUVISLOSTI. PŘIPRAVENOST.</div>
+        <h1>Každý zásah<br>má svůj <em>příběh.</em></h1>
+        <p>Sledujte události hasičů na jednom místě. Od prvního hlášení po ukončení zásahu — přehledně, v mapě i v souvislostech.</p>
         <div class="landingActions">
-          <button id="landingDashboardBtn" class="btn primary landingCta">Zobrazit dashboard</button>
-          <button id="landingLoginBtn" class="btn">Přihlásit</button>
-          <button id="landingRegisterBtn" class="btn">Registrovat</button>
+          <button id="landingDashboardBtn" class="btn primary landingCta">Otevřít přehled zásahů</button>
+          <button id="landingLoginBtn" class="btn">Přihlásit se</button>
         </div>
-
-        <div class="landingNote">
-          ⚠️ FireWatch CZ není oficiální systém HZS, JPO ani IZS a neslouží k řízení zásahů.
-          Údaje mají orientační, analytický a vývojový charakter.
-        </div>
+        <div class="coverageLine"><span>Středočeský kraj</span><span>Praha</span><span>Pardubický kraj</span></div>
       </div>
-
-      <div class="landingPreview">
-        <div class="landingPreviewTop">
-          <span></span><span></span><span></span>
-        </div>
-        <div class="landingPreviewTitle">Aktuální přehled</div>
-        <div class="landingPreviewGrid">
-          <div><b>Mapa</b><small>body událostí</small></div>
-          <div><b>Statistiky</b><small>typy a města</small></div>
-          <div><b>Reporty</b><small>denní / týdenní / měsíční</small></div>
-          <div><b>Talk</b><small>týmová komunikace</small></div>
-        </div>
+      <div class="rescueScene" aria-hidden="true">
+        <div class="sceneGrid"></div><div class="sceneOrbit orbitOne"></div><div class="sceneOrbit orbitTwo"></div>
+        <div class="rescueShield"><svg viewBox="0 0 200 240"><defs><linearGradient id="metal" x2="1" y2="1"><stop stop-color="#ffb078"/><stop offset=".45" stop-color="#f45c2b"/><stop offset="1" stop-color="#651c14"/></linearGradient></defs><path d="M100 8 184 41v83c0 49-42 83-84 108-42-25-84-59-84-108V41Z" fill="#201d1c" stroke="url(#metal)" stroke-width="7"/><path d="m100 27 65 26v71c0 35-27 63-65 88-38-25-65-53-65-88V53Z" fill="none" stroke="#ff914d" stroke-opacity=".28"/><path d="M109 57c8 36-25 45-15 67 10-4 16-15 16-25 29 25 36 45 22 67-20 30-64 22-73-8-10-33 21-51 22-76 13 10 13 21 14 29 14-18 17-35 14-54Z" fill="url(#metal)"/><path d="M101 132c-3 18-18 21-13 35 5 11 21 10 25-1 4-12-3-20-12-34Z" fill="#ffd9a6"/></svg></div>
+        <span class="sceneLabel sceneLabelTop">FIREWATCH CZ <b>Vždy v obraze.</b></span>
+        <span class="sceneLabel sceneLabelBottom">VEŘEJNÉ ZDROJE <b>Skutečné události. Jasný přehled.</b></span>
       </div>
     </div>
-
     <div class="landingFeatureGrid">
-      <article class="landingFeature">
-        <div class="landingIcon">🗺️</div>
-        <h3>Mapa událostí</h3>
-        <p>Rychlý přehled událostí v mapě, filtrování podle typu, dne, stavu a města.</p>
-      </article>
-
-      <article class="landingFeature">
-        <div class="landingIcon">📊</div>
-        <h3>Statistiky a reporty</h3>
-        <p>Denní, týdenní a měsíční analytické souhrny, archiv reportů, PDF export a tisk.</p>
-      </article>
-
-      <article class="landingFeature">
-        <div class="landingIcon">🔎</div>
-        <h3>Veřejný HOST režim</h3>
-        <p>Základní přehled je dostupný bez registrace. Přihlášení odemyká pokročilé funkce.</p>
-      </article>
-
-      <article class="landingFeature">
-        <div class="landingIcon">🎙️</div>
-        <h3>FireWatch Talk</h3>
-        <p>Soukromý komunikační modul ve stylu internetové vysílačky pro týmovou komunikaci.</p>
-      </article>
+      <article class="landingFeature"><span class="featureSymbol">⌖</span><h3>Zásahy na mapě</h3><p>Události v okolí, stanice HZS a detail každého zásahu.</p></article>
+      <article class="landingFeature"><span class="featureSymbol">◷</span><h3>Od hlášení po konec</h3><p>Průběh událostí, aktuální stavy a zaznamenaná délka zásahu.</p></article>
+      <article class="landingFeature"><span class="featureSymbol">▥</span><h3>Data v souvislostech</h3><p>Porovnání krajů, statistiky a archiv přehledů na jednom místě.</p></article>
     </div>
-
-    <div class="landingSplit">
-      <div class="landingPanel">
-        <h2>Co je dostupné bez registrace?</h2>
-        <ul>
-          <li>veřejný dashboard</li>
-          <li>mapa událostí</li>
-          <li>poslední výjezdy</li>
-          <li>základní statistiky</li>
-          <li>archiv analytických souhrnů</li>
-        </ul>
-      </div>
-
-      <div class="landingPanel landingPanelAccent">
-        <h2>Co odemkne účet?</h2>
-        <ul>
-          <li>FireWatch Talk</li>
-          <li>vlastní nastavení</li>
-          <li>pokročilejší práce s funkcemi</li>
-          <li>OPS/admin nástroje podle oprávnění</li>
-          <li>budoucí notifikace a odběry</li>
-        </ul>
-      </div>
-
-      <div class="landingPanel">
-        <h2>Co se chystá dál?</h2>
-        <ul>
-          <li>Geolokace 2.0</li>
-          <li>Statistiky PRO</li>
-          <li>Notifikace a odběry</li>
-          <li>FireWatch Talk 2.0</li>
-          <li>nový profesionální layout v2.0</li>
-        </ul>
-      </div>
-    </div>
+    <p class="landingNote">Nezávislý projekt z veřejně dostupných dat. Nejde o oficiální systém HZS ani službu pro řízení zásahů. V nouzi volejte 150 nebo 112.</p>
   </section>
-
 
   <section id="publicGuestHero" class="publicHero" style="display:none;">
     <div class="publicHeroMain">
@@ -203,7 +131,7 @@
       <h2>Prohlížej FireWatch CZ bez registrace</h2>
       <p>
         Jako host můžeš zobrazit veřejný přehled událostí, mapu, základní statistiky a poslední výjezdy.
-        Přihlášení odemkne FireWatch Talk, vlastní nastavení a další rozšířené funkce.
+        Přihlášení umožní vlastní nastavení a nástroje podle oprávnění.
       </p>
       <div class="publicHeroActions">
         <button id="guestContinueBtn" class="btn primary">Pokračovat jako host</button>
@@ -215,7 +143,6 @@
       <div class="publicHeroItem">🗺️ Mapa událostí</div>
       <div class="publicHeroItem">📊 Základní statistiky</div>
       <div class="publicHeroItem">🔎 Filtry a detail</div>
-      <div class="publicHeroItem locked">🎙️ FireWatch Talk po přihlášení</div>
     </div>
   </section>
 
@@ -347,11 +274,10 @@
     <section id="commandOverviewCard" class="card commandOverviewCard v28OverviewCard">
       <div class="v28HeroTop">
         <div class="v28HeroCopy">
-          <div class="eyebrow">FireWatchCZ operační přehled</div>
-          <h2>Aktuální situace na jednom místě</h2>
+          <div class="eyebrow">FIREWATCH / AKTUÁLNÍ SITUACE</div>
+          <h2>Aktuální zásahy. Jasný přehled.</h2>
           <p>
-            Rychlý přehled dnešních událostí, aktivních zásahů, významných událostí,
-            mapových bodů a chybějících souřadnic bez dlouhého hledání ve stránce.
+            Co se právě děje. Kde zasahují hasiči. Jak se situace vyvíjí.
           </p>
         </div>
 
@@ -401,7 +327,7 @@
 
       <div class="v29SignalBar" aria-label="Rychlý stav systému">
         <span id="dataSourceSignal" class="v29Signal">● Načítám stav zdroje</span>
-        <span class="v29Signal">Středočeský kraj</span>
+        <span class="v29Signal">Středočeský · Praha · Pardubický</span>
         <span class="v29Signal">Veřejný analytický režim</span>
       </div>
 
@@ -441,7 +367,7 @@
               <option value="200">200</option>
             </select>
           </label>
-          <div class="hint">Desktop tabulka / mobilní karty</div>
+          <div class="hint">Přehled podle zvolených filtrů</div>
         </div>
       </div>
 
@@ -507,33 +433,7 @@
       </div>
     </section>
 
-<section id="talkLauncherCard" class="card talkLauncherCard">
-      <div class="talkLauncherMain">
-        <div>
-          <h2>FireWatch Talk</h2>
-          <p>Rychlá týmová komunikace bokem od veřejného přehledu. Otevře se jen když ji potřebuješ.</p>
-        </div>
-        <button id="toggleTalkBtn" class="btn primary">Otevřít FireWatch Talk 2.0</button>
-      </div>
-    </section>
-
-    <section id="opsRadioMount" class="card opsRadioCardShell" style="display:none;"></section>
-
-    <section id="talkLockedCard" class="card publicLockedCard" style="display:none;">
-      <div class="cardHeader">
-        <h2>FireWatch Talk</h2>
-        <div class="hint">Dostupné po přihlášení</div>
-      </div>
-      <p>
-        Soukromý týmový hlasový chat, místnosti, PTT komunikace a statusy jsou dostupné pouze pro přihlášené uživatele.
-      </p>
-      <div class="btnRow">
-        <button id="talkLockedLoginBtn" class="btn primary">Přihlásit</button>
-        <button id="talkLockedRegisterBtn" class="btn">Registrovat</button>
-      </div>
-    </section>
-
-    <section id="mapCard" class="card mapCard v28MapCard">
+<section id="mapCard" class="card mapCard v28MapCard">
       <div class="cardHeader">
         <h2>Mapa výjezdů</h2>
         <div class="hint legend">
@@ -1251,9 +1151,9 @@ Události bez souřadnic</div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="event-utils.js?v=stale-activity-v1"></script>
-  <script src="app.js?v=stale-activity-v1"></script>
-  <script src="radio.js"></script>
+  <script src="event-utils.js?v=ember-1"></script>
+  <script src="app.js?v=ember-1"></script>
+
   
 </div>
 <button id="restoreAdminPanelBtn" class="restoreAdminPanelBtn" style="display:none;">Zpět do adminu</button>

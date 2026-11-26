@@ -6,8 +6,6 @@ let routesLayer, vehiclesLayer;
 // OPS auth state (musí být nahoře kvůli TTS, které může běžet už při prvním loadu)
 let currentUser = null; // {id, username, role}
 const LS_GUEST_HERO_DISMISSED = "fwcz_guestHeroDismissed";
-const LS_TALK_PANEL_OPEN = "fwcz_talkPanelOpen";
-let talkPanelOpen = localStorage.getItem(LS_TALK_PANEL_OPEN) === "1";
 
 // ✅ simulace – jen NOVÉ a AKTIVNÍ události (od načtení stránky)
 const seenEventIds = new Set();
@@ -2549,7 +2547,6 @@ const WORKSPACE_VIEWS = {
   analytics: { title:"Analytika", description:"Trendy, typy, vytížená období, kvalita dat a počasí v jednom pracovním pohledu.", sections:["dailyStatsCard","activeClosedCard","cityRankCard","longestEventsCard","statsProCard","regionalWeatherCard","watchCard"] },
   regions: { title:"Porovnání krajů", description:"Oddělené srovnání zásahů HZS/JPO a všech evidovaných krizových událostí.", sections:["regionComparisonCard"] },
   reports: { title:"Reporty a archiv", description:"Denní, týdenní a měsíční analytické souhrny s filtrováním a PDF exportem.", sections:["reportsArchiveCard"] },
-  talk: { title:"FireWatch Talk", description:"Týmová hlasová komunikace, kanály, stav připojení a ovládání push-to-talk.", sections:["talkLauncherCard","opsRadioMount","talkLockedCard"] },
   supporters: { title:"Podporovatelé", description:"Poděkování lidem, kteří pomáhají udržet FireWatch CZ v provozu.", sections:["supportersCard"] }
 };
 const WORKSPACE_SECTION_IDS = [...new Set(Object.values(WORKSPACE_VIEWS).flatMap(view=>view.sections))];
@@ -2625,7 +2622,6 @@ function wireProfessionalLayout() {
     const id=btn.dataset.scrollTarget,workspace=btn.dataset.workspace || Object.entries(WORKSPACE_VIEWS).find(([,view])=>view.sections.includes(id))?.[0];
     if(id==="adminBtn"){document.getElementById("adminBtn")?.click();closeMobileSidebar();return;}
     if(workspace)setWorkspaceView(workspace,{focus:true});
-    if(id==="talkLauncherCard"&&!document.body.classList.contains("isTalkOpen"))document.getElementById("toggleTalkBtn")?.click();
     closeMobileSidebar();
   }));
   const filters=document.getElementById("mainFilters"),filterToggle=document.getElementById("filterToggleBtn");
@@ -4396,41 +4392,13 @@ function syncPublicGuestUi() {
   const isLogged = !!currentUser;
   const isGuest = !isLogged;
   const hero = document.getElementById("publicGuestHero");
-  const talkLocked = document.getElementById("talkLockedCard");
-  const talkMount = document.getElementById("opsRadioMount");
-  const talkLauncher = document.getElementById("talkLauncherCard");
-  const toggleTalkBtn = document.getElementById("toggleTalkBtn");
-
   if (hero) {
     const dismissed = localStorage.getItem(LS_GUEST_HERO_DISMISSED) === "1";
     hero.style.display = (isGuest && !dismissed) ? "" : "none";
   }
 
-  if (talkLauncher) {
-    talkLauncher.style.display = "";
-  }
-
-  if (talkMount) {
-    talkMount.style.display = (isLogged && talkPanelOpen) ? "" : "none";
-  }
-
-  if (talkLocked) {
-    talkLocked.style.display = (isGuest && talkPanelOpen) ? "" : "none";
-  }
-
-  if (toggleTalkBtn) {
-    if (talkPanelOpen) {
-      toggleTalkBtn.textContent = "Skrýt FireWatch Talk 2.0";
-      toggleTalkBtn.classList.add("active");
-    } else {
-      toggleTalkBtn.textContent = "Otevřít FireWatch Talk 2.0";
-      toggleTalkBtn.classList.remove("active");
-    }
-  }
-
   document.body.classList.toggle("isGuestMode", isGuest);
   document.body.classList.toggle("isLoggedMode", isLogged);
-  document.body.classList.toggle("isTalkOpen", talkPanelOpen);
 }
 
 
@@ -4466,7 +4434,6 @@ async function refreshMe() {
     showEl("requestOpsBtn", !isOps && role === "public");
     showEl("audioBtn", isOps);
     showEl("briefingBtn", isOps);
-    window.firewatchOpsRadioSetVisible?.(talkPanelOpen);
   } else {
     setModePill("HOST");
     showEl("loginBtn", true);
@@ -4475,7 +4442,6 @@ async function refreshMe() {
     showEl("requestOpsBtn", false);
     showEl("audioBtn", false);
     showEl("briefingBtn", false);
-    window.firewatchOpsRadioSetVisible?.(false);
   }
 
   syncAdminVisibility();
@@ -5504,15 +5470,6 @@ refreshMe();
 })();
 
 
-function toggleTalkPanel() {
-  talkPanelOpen = !talkPanelOpen;
-  localStorage.setItem(LS_TALK_PANEL_OPEN, talkPanelOpen ? "1" : "0");
-  if (typeof window.firewatchOpsRadioSetVisible === "function") {
-    window.firewatchOpsRadioSetVisible(!!currentUser && talkPanelOpen);
-  }
-  syncPublicGuestUi();
-}
-
 // FireWatchCZ guest-mode safety wiring.
 // This fallback keeps top-bar buttons working even if earlier init code changes.
 (function firewatchSafetyWireButtons() {
@@ -5530,11 +5487,8 @@ function toggleTalkPanel() {
     syncPublicGuestUi?.();
   });
 
-  on("toggleTalkBtn", toggleTalkPanel);
   on("guestLoginBtn", () => byId("loginBtn")?.click());
   on("guestRegisterBtn", () => byId("registerBtn")?.click());
-  on("talkLockedLoginBtn", () => byId("loginBtn")?.click());
-  on("talkLockedRegisterBtn", () => byId("registerBtn")?.click());
 
   syncPublicGuestUi?.();
 })();

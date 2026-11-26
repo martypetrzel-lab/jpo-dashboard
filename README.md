@@ -91,7 +91,7 @@ Nejde o oficiální systém HZS, ale o doplňkový nástroj, který pomáhá lé
 
 ## Rozhraní a navigace
 
-Dashboard je rozdělený do pracovních pohledů **Přehled**, **Události**, **Mapa**, **Analytika**, **Porovnání krajů**, **Reporty a archiv**, **FireWatch Talk** a oprávněné **Administrace**. Přepnutí pohledu nemění zdrojová data ani API; pouze zobrazí související existující komponenty a ponechá aktivní filtry. Adresa stránky uchovává vybraný pohled a sdílené filtry, takže filtrovaný přehled lze obnovit nebo sdílet.
+Dashboard je rozdělený do pracovních pohledů **Přehled**, **Události**, **Mapa**, **Analytika**, **Porovnání krajů**, **Reporty a archiv** a oprávněné **Administrace**. Přepnutí pohledu nemění zdrojová data ani API; pouze zobrazí související existující komponenty a ponechá aktivní filtry. Adresa stránky uchovává vybraný pohled a sdílené filtry, takže filtrovaný přehled lze obnovit nebo sdílet.
 
 Společný filtr událostí podporuje dnešek, včerejšek, posledních 7/30 dní, vlastní rozsah do 366 dní, kraj/zdroj, typ, stav a textové hledání. Stejné hodnoty používají seznam, mapa, souhrnné statistiky a CSV/PDF export. Na mobilu se filtr skládá do samostatného panelu a desktopová tabulka se mění na dotykové karty. Aktivní filtry, období, oblast a čerstvost dat zůstávají viditelné v kontextové hlavičce.
 
@@ -239,7 +239,6 @@ Architektura, výchozí stav a priority jsou v `docs/audit-2026-09-17.md`. Stack
 - `GET /api/events` přidává pouze veřejné `data_status.last_success` a `last_attempt`. Neobsahují IP, uživatele, text chyby ani přístupové údaje. Výpadek obnovení se zobrazuje jako chyba s časem posledního úspěšného načtení.
 - `GET /api/reports` podporuje `type=day|week|month`, `year`, `month`, `from`, `to`, `q`, `include_empty=true|false`, `limit` (výchozí 30, nejvýše 100) a `offset`. Vrací `reports`, `total`, `limit`, `offset` a měsíční `groups`. Seznam neobsahuje velké `data_json`. Příklad: `/api/reports?type=day&include_empty=false&limit=30&offset=0`.
 - Prázdné souhrny zůstávají uložené pro kontinuitu, ve výchozím zobrazení jsou skryté. Kombinace typu a období je už chráněná PostgreSQL unikátností a upsertem. Detail a PDF chybějícího souhrnu vrátí 404; čtení už nic nevytváří. Generování a spuštění automatiky vyžaduje relaci s oprávněním `canCreateReports` (editor/admin ve výchozím nastavení). Starý servisní `/api/admin/fix-geocode` nyní vyžaduje admin relaci; ingest klíč není admin přihlášení.
-- FireWatch Talk má nejvýše šest pokusů o obnovení s rostoucí prodlevou, poté ruční připojení. Mikrofon se otevírá až při PTT a uvolní po skončení, ztrátě sítě či změně místnosti. PCM protokol `/ops-radio` zůstává kompatibilní. WebSocket payload je omezen na 64 KiB a browser musí mít stejný Origin jako host služby.
 - `TRUST_PROXY_HOPS` určuje počet důvěryhodných proxy před Express (výchozí 1 pro Railway). Pro přímý lokální provoz nastavte 0; pro jinou infrastrukturu nastavte skutečný počet proxy. Login/register mají omezené počty pokusů a omezenou paměť limiteru. Více replik vyžaduje sdílený limiter na edge nebo v Redis.
 
 ### Databázová změna a návrat
@@ -296,3 +295,7 @@ node scripts/reconcile-events.js
 ```
 
 Skript provádí nejvýše dva síťové pokusy, používá omezené timeouty, prodlevu mezi zdrojovými detaily a vypíše jeden souhrn bez URL s přihlašovacími údaji, odpovědí serveru nebo API klíče. Kompletní testy používají uložené HTML/XML fixture a živé regionální servery nevolají.
+
+## Vzhled Ember (26. 11. 2026)
+
+Nové hasičské téma, prostorový štít na úvodní stránce, responzivní přehled a navigace. Animace respektují omezený pohyb. FireTalk byl odstraněn včetně klienta, relay serveru a závislosti ws; WebSocket upgrade vrací 410. Účty a historie zásahů se nemažou.
