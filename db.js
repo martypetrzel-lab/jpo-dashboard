@@ -1531,7 +1531,7 @@ export async function getStatsFiltered(filters) {
   let longestRows = [];
 
   if (hasMonth) {
-    const whereLongest = [];
+    const whereLongest = ["source = 'stredocesky'"];
     const paramsLongest = [];
     let iL = 1;
 
@@ -1592,7 +1592,7 @@ export async function getStatsFiltered(filters) {
 
     longestRows = longest.rows;
   } else {
-    const whereLongest = [];
+    const whereLongest = ["source = 'stredocesky'"];
     const paramsLongest = [];
     let iL = 1;
 

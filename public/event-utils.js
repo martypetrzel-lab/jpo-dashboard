@@ -27,6 +27,7 @@
     return [...items].sort((a,b) => (order === 'active' ? Number(!!a.is_closed)-Number(!!b.is_closed) : 0) || (order === 'oldest' ? time(a)-time(b) : time(b)-time(a)) || String(a.id).localeCompare(String(b.id)));
   }
   function registrationSeconds(event,now=Date.now()) {
+    if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
     if(event?.closure_inferred)return null;
     if(Number(event?.observation_model_version)!==1 || event.duration_source==='manual' || event.manual_status_override || event.source_kind==='manual')return null;
     if(event.registration_was_open!==true)return null;
@@ -36,6 +37,7 @@
     return Number.isSafeInteger(seconds)&&seconds>=0?seconds:null;
   }
   function duration(event, now = Date.now()) {
+    if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
     if (!event || event.closure_inferred) return null;
     if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
       const seconds=registrationSeconds(event,now);
@@ -75,6 +77,7 @@
     const minutes=Math.floor((now-start)/60000);return minutes>0 && minutes<=4320 ? minutes : null;
   }
   function durationInfo(event,now=Date.now()){
+    if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return {minutes:null,estimate:false,tooltip:'Délku zásahu sledujeme pouze pro Středočeský kraj.'};
     if(event?.closure_inferred)return {minutes:null,estimate:false,tooltip:'Pravděpodobně ukončeno: starý záznam bez potvrzené aktivity. Skutečný čas ukončení a délku nelze doložit.'};
     let minutes=duration(event,now);
     const firstSeen=Date.parse(event?.first_seen_at||'');

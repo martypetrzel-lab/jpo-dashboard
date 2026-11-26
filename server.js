@@ -3575,6 +3575,7 @@ function csvEscape(value) {
   return /[;"\r\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
 }
 function exportEventDuration(event) {
+  if(event.source && event.source!=='stredocesky')return null;
   event=annotateEventTime(event);
   if(event.is_closed)return event.duration_min;
   if(event.duration_is_estimate)return event.duration_min;

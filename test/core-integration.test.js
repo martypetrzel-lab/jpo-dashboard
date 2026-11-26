@@ -39,10 +39,14 @@ test("isolated health/static/API smoke and protected diagnostics", async () => {
 });
 test("longest statistics include trusted closed durations and exclude inferred measurements",async()=>{
  await setSetting('longest_cutoff_v2_iso','2000-01-01T00:00:00Z');
- for(const [id,source,duration] of [['stats-trusted','rss_end_time',42],['stats-inferred','observed',999]])await pool.query("INSERT INTO events(id,title,link,city_text,pub_date,is_closed,duration_min,duration_source) VALUES($1,'Test','https://example.test','Stats fixture',$2,true,$3,$4)",[id,new Date().toISOString(),duration,source]);
+ for(const [id,source,duration] of [['stats-trusted','rss_end_time',42],['stats-inferred','observed',999]])await pool.query("INSERT INTO events(id,title,link,city_text,pub_date,is_closed,duration_min,duration_source,source) VALUES($1,'Test','https://example.test','Stats fixture',$2,true,$3,$4,'stredocesky')",[id,new Date().toISOString(),duration,source]);
+ for(const source of ['praha','pardubicky'])await pool.query("INSERT INTO events(id,title,link,city_text,pub_date,is_closed,duration_min,duration_source,source) VALUES($1,'Test','https://example.test','Stats fixture',$2,true,200,'manual',$3)",['stats-'+source,new Date().toISOString(),source]);
  for(const filters of [{city:'Stats fixture'}, {city:'Stats fixture',month:dateKey().slice(0,7)}]){
   const stats=await getStatsFiltered(filters);assert.deepEqual(stats.longest.map(r=>r.id),['stats-trusted']);assert.equal(stats.longest[0].duration_min,42);
  }
+ const csv=await (await fetch(base+'/api/export.csv?day=all&city=Stats%20fixture&status=closed&limit=10')).text();
+ assert.ok(!csv.includes('200 min'));
+ await pool.query("DELETE FROM events WHERE id IN ('stats-praha','stats-pardubicky')");
 });
 test("CSV and PDF exports preserve filters, Prague time and safe trusted duration",async()=>{
  await pool.query("UPDATE events SET title='=2+2',pub_date='2026-09-17T10:23:47Z' WHERE id='stats-trusted'");
