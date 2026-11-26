@@ -118,6 +118,7 @@ test('context mismatch and low confidence hide points without changing stored co
  const row={...event,lat:49.981,lon:14.581,geo_precision:'exact',geo_confidence:95,geo_context_key:'different'};
  assert.equal(annotateEventGeo(row).geo_failure_reason,'context_mismatch');
  assert.equal(annotateEventGeo({...row,geo_context_key:cacheKey(context),geo_confidence:30}).geo_failure_reason,'low_confidence');
+ assert.equal(annotateEventGeo({...row,geo_context_key:cacheKey(context).replace(/^v3\|/,'v2|')}).geo_reliable,true);
 });
 test('Praha queries fall back from full address to district and remain bounded to Prague',()=>{
  const c=eventLocation({source:'praha',region:'Hlavní město Praha',city_text:'Praha 11',place_text:'Tererova 1356/6a'});

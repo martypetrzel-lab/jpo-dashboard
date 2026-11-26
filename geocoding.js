@@ -10,6 +10,8 @@ const insideForContext=context=>context.source==='praha'?insidePraha:context.sou
 // address field was understood.
 export function cacheKey(context) {return ['v3',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
 const candidateDistrict=address=>normalizeDistrict(address.district || address.county || address.state_district || '');
+const contextIdentity=key=>String(key || '').replace(/^v\d+\|/,'');
+const sameContext=(stored,current)=>contextIdentity(stored)===contextIdentity(current);
 export function buildQueries(context) {
   if (context.source === 'praha') return buildPrahaQueries(context);
   if (context.source === 'pardubicky') return buildPardubickyQueries(context);
@@ -123,7 +125,7 @@ export function protectedCoordinates(event) {return event.geo_verified===true ||
 export function canImprove(event, proposal, repair=false) {
   const context=eventLocation(event),inside=insideForContext(context);
   if(protectedCoordinates(event) || !inside(proposal?.lat,proposal?.lon) || !ranks[proposal?.precision])return false;
-  if(proposal.context_key && proposal.context_key!==cacheKey(context))return false;
+  if(proposal.context_key && !sameContext(proposal.context_key,cacheKey(context)))return false;
   if(event.lat==null || event.lon==null)return true;
   if(repair && ['district_fallback','outside_expected_area'].includes(annotateEventGeo(event).geo_failure_reason))return true;
   return !!event.geo_precision && (ranks[proposal.precision] || 0)>(ranks[event.geo_precision] || 0);
@@ -135,7 +137,7 @@ export function annotateEventGeo(event) {
   const fallback=(Number(event.lat)===50.1073 && Number(event.lon)===14.725) || (Number(event.lat)===49.9833 && Number(event.lon)===14.3333);
   if(!inside(event.lat,event.lon))reason=event.lat==null || event.lon==null ? (reason || 'missing_coordinates') : 'outside_expected_area';
   else if(fallback && !event.geo_verified)reason='district_fallback';
-  else if(precision && precision!=='manual' && event.geo_context_key && event.geo_context_key!==cacheKey(context))reason='context_mismatch';
+  else if(precision && precision!=='manual' && event.geo_context_key && !sameContext(event.geo_context_key,cacheKey(context)))reason='context_mismatch';
   else if(precision && precision!=='manual' && event.geo_confidence!=null && Number(event.geo_confidence)<60)reason='low_confidence';
   else if(!precision && /^manual_event_(create|edit)$/.test(event.geo_source || '')){precision='manual';reason='';}
   else if(!precision && center && Number(event.lat)===center.lat && Number(event.lon)===center.lon){precision='municipality';reason='';}
