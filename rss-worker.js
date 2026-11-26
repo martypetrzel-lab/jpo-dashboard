@@ -1,3 +1,4 @@
+import { centralFromEsp } from './esp-source.js';
 import {normalizeFeedTimestamp} from './time-model.js';
 import {eventLocation} from './location.js';
 import crypto from "crypto";
@@ -32,7 +33,7 @@ function boundedInt(value, fallback, min, max) {
 
 export function readRssConfig(env = process.env) {
   return {
-    enabled: envFlag(env.RSS_ENABLED, true),
+    enabled: !centralFromEsp(env) && envFlag(env.RSS_ENABLED, true),
     url: String(env.RSS_URL || "").trim() || DEFAULT_RSS_URL,
     intervalMs: boundedInt(env.RSS_INTERVAL_MS, 60_000, MIN_INTERVAL_MS, 24 * 60 * 60 * 1000),
     maxItems: boundedInt(env.RSS_MAX_ITEMS, 35, 1, MAX_ITEMS_LIMIT),

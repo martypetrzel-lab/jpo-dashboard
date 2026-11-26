@@ -1,3 +1,5 @@
+import { centralFromEsp, parseEspBatch } from './esp-source.js';
+import { upsertEspEvent } from './esp-store.js';
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
 import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
 import {getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
@@ -2607,6 +2609,9 @@ async function handleIngest(req, res) {
     }
 
     if (items.length > 200) return res.status(400).json({ ok: false, error: "too_many_items", maxItems: 200 });
+    if (centralFromEsp() && !['github_actions_praha_atom', 'github_actions_pardubicky_rss'].includes(source)) {
+      return res.status(409).json({ ok: false, error: 'stredocesky_requires_esp', authority: 'esp' });
+    }
     const prahaSource = source === "github_actions_praha_atom";
     const pardubickySource = source === "github_actions_pardubicky_rss";
     const rssSource = prahaSource || pardubickySource || ["github_actions_rss", "github_actions_rss2json", "server_rss_worker"].includes(source);
@@ -2869,6 +2874,58 @@ if (!isClosed) {
     res.status(500).json({ ok: false, error: "server error" });
   }
 }
+
+// Dedicated, independently scoped key: it cannot call admin or other-region ingest.
+function requireEspKey(req,res,next) {
+  const expected = process.env.ESP_API_KEY || '';
+  if (!expected) return res.status(503).json({ok:false,error:'esp_not_configured'});
+  const hash = value => crypto.createHash('sha256').update(String(value)).digest();
+  if (!crypto.timingSafeEqual(hash(expected),hash(req.get('X-ESP-Key') || '')))
+    return res.status(401).json({ok:false,error:'bad_esp_key'});
+  next();
+ }
+app.get('/api/ingest/esp/status', requireEspKey, safeRoute(async(req,res) => {
+  const last = (await pool.query("SELECT created_at,accepted_count,error_text FROM ingest_log WHERE source='esp32_firewatch_v1' ORDER BY created_at DESC LIMIT 1")).rows[0] || null;
+  res.json({ok:true,authority:centralFromEsp()?'esp':'rss',last_ingest:last});
+}));
+app.post('/api/ingest/esp/heartbeat', requireEspKey, safeRoute(async(req,res) => {
+  const rssAt = Date.parse(req.body?.lastRssAt || '');
+  if (!Number.isFinite(rssAt) || rssAt < Date.now()-90000 || rssAt > Date.now()+300000)
+    return res.status(400).json({ok:false,error:'rss_not_fresh'});
+  await insertIngestLog({source:'esp32_firewatch_v1',sourceKind:'esp',receivedCount:0,acceptedCount:0,
+    ip:getClientIp(req),userAgent:req.get('user-agent') || null});
+  res.json({ok:true,authority:centralFromEsp()?'esp':'rss'});
+}));
+app.post('/api/ingest/esp', requireEspKey, safeRoute(async (req,res) => {
+  const items = parseEspBatch(req.body);
+  const acknowledged = [];
+  let inserted=0, updated=0, unchanged=0;
+  for (const item of items) {
+    const analysis = analyzeStatusFromText({statusText:item.statusText,description:item.descriptionRaw,title:item.title});
+    const times = parseTimesFromDescription(item.descriptionRaw);
+    const major = analyzeMajorEvent(item,item.descriptionRaw);
+    const ev = {id:item.id,title:item.title,link:item.link,
+      pubDate:normalizeFeedTimestamp(item.pubDate),sourceUpdatedAt:normalizeFeedTimestamp(item.pubDate),
+      descriptionRaw:item.descriptionRaw,statusText:item.statusText,eventType:classifyType(item.title),
+      cityText:extractCityFromDescription(item.descriptionRaw) || extractCityFromTitle(item.title),
+      statusSource:analysis.source,isClosed:item.isClosed,
+      startTimeIso:times.startIso,startTimeSource:times.startIso?'rss_description':null,
+      endTimeIso:times.endIso,endTimeSource:times.endIso?'rss_description':null,
+      source:'stredocesky',sourceKind:'esp',externalId:item.id,sourceUrl:item.link,
+      region:'Středočeský kraj',isJpoEvent:true,firstSeenWasOpen:item.firstObservedOpen,
+      firstSeenStatus:item.statusText,rawPayload:item,...major};
+    const result = await upsertEspEvent(ev,item);
+    acknowledged.push(item.id);
+    if(result.unchanged) unchanged++;
+    else { if(result.inserted) inserted++; else updated++; }
+    // No external HTTP request on the ESP acknowledgement path.
+    if (!result.unchanged && geocodeJobsActive) geocodeJobs.enqueue(item.id);
+  }
+  await insertIngestLog({source:'esp32_firewatch_v1',sourceKind:'esp',receivedCount:items.length,
+    acceptedCount:acknowledged.length,newCount:inserted,updatedCount:updated,unchangedCount:unchanged,
+    ip:getClientIp(req),userAgent:req.get('user-agent') || null});
+  res.json({ok:true,source:'esp32_firewatch_v1',acknowledged,accepted:acknowledged.length,inserted,updated,unchanged});
+}));
 
 app.post("/api/ingest", requireKey, handleIngest);
 

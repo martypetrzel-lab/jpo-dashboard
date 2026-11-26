@@ -1,5 +1,37 @@
 🔥 Firewatch CZ – představení projektu
 
+## Středočeský kraj přes ESP32
+
+Produkční režim `STREDOCESKY_SOURCE=esp` přijímá automatická data Středočeského
+kraje pouze přes `POST /api/ingest/esp`. Příjem vyžaduje samostatný soukromý
+`ESP_API_KEY` v hlavičce `X-ESP-Key`. Tento klíč neuděluje přístup k administraci,
+ostatním krajům ani původnímu `/api/ingest`. Klíč patří do Railway Variables
+a do soukromého souboru firmwaru; nikdy do repozitáře.
+
+Nastavení služby: `STREDOCESKY_SOURCE=esp`, `RSS_ENABLED=0`, `RSS_RUN_ON_START=0`.
+Přímý středočeský import v GitHub Actions je odstraněn. Backend odmítá i jeho
+starší běhy a vynechává Středočeský kraj v automatické reconciliation a stale
+auto-close. Importy Prahy a Pardubického kraje i jejich stávající klíče zůstávají.
+Při výpadku ESP se události neukončují podle časového limitu ani výpadku RSS.
+
+Payload: `{source:"esp32_firewatch_v1",items:[...]}`, nejvýše 4 položky.
+Položka obsahuje `id` ve tvaru `RSS_FEED_123`, původní RSS `title`, `link`,
+`descriptionRaw`, `pubDate`, `statusText`, boolean `isClosed`, `firstObservedAt`,
+`firstObservedOpen`, `observedAt` a případně `closedObservedAt`, `durationSeconds`.
+Časy pozorování jsou UTC ISO 8601 se sekundami a koncovým Z. Příjem kontroluje
+shodu ID s URL středočeského zdroje, pořadí časů i délku. Celá dávka se ověří
+před zápisem. Odpověď `acknowledged:[id,...]` potvrzuje jen dokončené transakce.
+Opakované i starší záznamy se bezpečně potvrdí bez přepsání novějšího stavu.
+Stejné ID jako u původního RSS importu zabrání duplikátům při přepnutí.
+
+Nové sloupce `esp_*` zachovávají původní čas pozorování zařízení, nezávisle na
+zpožděném doručení. API vrací `duration_seconds`; jde o orientační dobu mezi
+detekcemi ESP, nikoliv o oficiální délku zásahu. Migrace pouze přidává sloupce.
+`GET /api/ingest/esp/status` se stejným klíčem ověřuje připravenost příjmu.
+Čerstvost beze změn hlásí firmware přes `POST /api/ingest/esp/heartbeat` s
+`lastRssAt`; server odmítá heartbeat se starými daty RSS. Geokódování probíhá
+na pozadí, aby neblokovalo potvrzení zařízení.
+
 Firewatch CZ je nezávislý komunitní projekt zaměřený na přehledné sledování zásahů jednotek požární ochrany v České republice.
 Cílem je proměnit veřejně dostupná data v srozumitelný, vizuální a užitečný přehled, který pomůže jak dobrovolným a profesionálním hasičům, tak i široké veřejnosti.
 

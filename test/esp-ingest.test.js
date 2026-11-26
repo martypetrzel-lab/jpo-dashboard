@@ -1,0 +1,129 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import {once} from 'node:events';
+import {createTestDatabase} from '../test-support/database.js';
+import {pool,autoCloseStaleOpenEvents,listReconciliationCandidates,reconcileSourceObservation,recordReconciliationFailure,initDb} from '../db.js';
+import {parseEspBatch} from '../esp-source.js';
+import {readRssConfig} from '../rss-worker.js';
+import {annotateEventTime} from '../time-model.js';
+import '../public/event-utils.js';
+process.env.API_KEY=crypto.randomUUID();
+process.env.ESP_API_KEY=crypto.randomUUID();
+process.env.STREDOCESKY_SOURCE='esp';
+const {app,geocoder}=await import('../server.js');
+let db,server,base;
+const originalLookup=geocoder.lookup;
+before(async()=>{
+  db=await createTestDatabase();
+  geocoder.lookup=async()=>({precision:'failed',failure_reason:'test_offline'});
+  server=app.listen(0,'127.0.0.1'); await once(server,'listening');base='http://127.0.0.1:'+server.address().port;
+});
+after(async()=>{geocoder.lookup=originalLookup;server.closeAllConnections();await new Promise(r=>server.close(r));await db.close();});
+const iso=ms=>new Date(ms).toISOString().replace('.000Z','Z');
+const first=Math.floor((Date.now()-3600000)/1000)*1000;
+const event=(id='RSS_FEED_900001')=>({id,title:'technická pomoc - Kladno',link:'https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/'+id.slice(9)+'/',
+  descriptionRaw:'stav: neupřesněno<br>Kladno<br>okres Kladno',statusText:'neupřesněno',isClosed:false,
+  pubDate:iso(first),firstObservedAt:iso(first),firstEpoch:first/1000,firstObservedOpen:true,observedAt:iso(first+10000)});
+async function request(route,body,key=process.env.ESP_API_KEY,header='X-ESP-Key'){
+  const r=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',[header]:key},body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:r.status,data:await r.json()};
+}
+const send=items=>request('/api/ingest/esp',{source:'esp32_firewatch_v1',items});
+test('separate ESP key cannot access other-region ingest; existing key cannot send ESP data',async()=>{
+  assert.equal((await request('/api/ingest/esp',{source:'esp32_firewatch_v1',items:[event()]},process.env.API_KEY)).status,401);
+  assert.equal((await request('/api/ingest',{items:[event()]},process.env.ESP_API_KEY,'X-API-Key')).status,401);
+  const ready=await request('/api/ingest/esp/status');assert.equal(ready.status,200);assert.equal(ready.data.authority,'esp');
+});
+test('all Central direct import labels are blocked, including a spoofed ESP label',async()=>{
+  for(const source of ['server_rss_worker','github_actions_rss','github_actions_rss2json','esp32_firewatch_v1','unknown']){
+    const r=await request('/api/ingest',{source,items:[event()]},process.env.API_KEY,'X-API-Key');
+    assert.equal(r.status,409);assert.equal(r.data.error,'stredocesky_requires_esp');
+  }
+  assert.equal(readRssConfig({STREDOCESKY_SOURCE:'esp',RSS_ENABLED:'1'}).enabled,false);
+});
+test('validate complete batches before writes; reject foreign regions, timestamps, durations and duplicate IDs',async()=>{
+  const good=event('RSS_FEED_900002');
+  for(const bad of [{...good,link:'https://example.test/1'}, {...good,firstObservedAt:'2026-02-30T10:00:00Z'},
+    {...good,observedAt:iso(Date.now()+3600000).replace(/\.\d+Z$/,'Z')}, {...good,durationSeconds:60},
+    {...good,isClosed:'false'}, {...good,id:'pardubicky:1'}]){
+    assert.equal((await send([event('RSS_FEED_900003'),bad])).status,400);
+  }
+  assert.equal((await send([good,good])).status,400);
+  assert.equal((await pool.query("SELECT id FROM events WHERE id IN ('RSS_FEED_900002','RSS_FEED_900003')")).rows.length,0);
+});
+test('ESP handoff reuses existing RSS ID and records original observation, not HTTP receipt time',async()=>{
+  const e=event();
+  await pool.query("INSERT INTO events(id,title,link,source,external_id,source_kind,is_closed,city_text,lat,lon) VALUES($1,'old',$2,'stredocesky',$1,'rss',true,'Kladno',50.1,14.1)",[e.id,e.link]);
+  const r=await send([e]);assert.equal(r.status,200);assert.deepEqual(r.data.acknowledged,[e.id]);assert.equal(r.data.updated,1);
+  const row=(await pool.query('SELECT * FROM events WHERE id=$1',[e.id])).rows[0];
+  assert.equal(row.is_closed,false);assert.equal(row.source_kind,'esp');assert.equal(row.lat,50.1);
+  assert.equal(new Date(row.esp_first_observed_at).toISOString(),new Date(first).toISOString());
+  assert.equal(new Date(row.esp_observed_at).toISOString(),new Date(first+10000).toISOString());
+  assert.equal(annotateEventTime(row,first+95000).duration_seconds,95);
+  assert.equal(globalThis.FireWatchData.duration(row,first+95000),1);
+});
+test('closed observation retains second precision across delayed upload and duplicate retries',async()=>{
+  const closed={...event(),isClosed:true,statusText:'ukončená',descriptionRaw:'stav: ukončená<br>Kladno',
+    observedAt:iso(first+153000),closedObservedAt:iso(first+153000),durationSeconds:153};
+  assert.equal((await send([closed])).status,200);
+  const retry=await send([closed]);assert.equal(retry.data.unchanged,1);
+  const row=(await pool.query('SELECT * FROM events WHERE id=$1',[closed.id])).rows[0];
+  assert.equal(Number(row.esp_duration_seconds),153);assert.equal(row.is_closed,true);
+  assert.equal(annotateEventTime(row).duration_seconds,153);
+  assert.equal(annotateEventTime(row).duration_is_estimate,true);
+  assert.equal(globalThis.FireWatchData.durationText(row),'≈ 0:02:33');
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM events WHERE id=$1',[closed.id])).rows[0].n,1);
+});
+test('older queued observation is acknowledged without reopening or replacing newer closure',async()=>{
+  const r=await send([event()]);assert.equal(r.data.unchanged,1);
+  const row=(await pool.query('SELECT * FROM events WHERE id=$1',[event().id])).rows[0];
+  assert.equal(row.is_closed,true);assert.equal(Number(row.esp_duration_seconds),153);
+});
+test('first observed closed has unknown duration; unknown open ESP state never auto-closes',async()=>{
+  await send([{...event('RSS_FEED_900004'),firstObservedOpen:false,isClosed:true,statusText:'ukončená'}]);
+  let row=(await pool.query("SELECT * FROM events WHERE id='RSS_FEED_900004'")).rows[0];
+  assert.equal(annotateEventTime(row).duration_seconds,null);
+  await send([event('RSS_FEED_900005')]);
+  await pool.query("UPDATE events SET last_seen_at=NOW()-INTERVAL '3 hours',status_source='unknown' WHERE id='RSS_FEED_900005'");
+  await autoCloseStaleOpenEvents({staleMinutes:20});
+  row=(await pool.query("SELECT * FROM events WHERE id='RSS_FEED_900005'")).rows[0];assert.equal(row.is_closed,false);
+});
+test('Central reconciliation cannot change ESP records or mark them missing',async()=>{
+  const list=await listReconciliationCandidates({source:'all',scope:'full'});
+  assert.ok(list.every(x=>x.source!=='stredocesky'));
+  const r=await reconcileSourceObservation({source:'stredocesky',externalId:event().id,normalizedStatus:'active',title:'overwrite'});
+  assert.equal(r.updated,false);
+  await recordReconciliationFailure({source:'stredocesky',externalId:event().id,permanent:true});
+  const row=(await pool.query('SELECT * FROM events WHERE id=$1',[event().id])).rows[0];assert.equal(row.is_closed,true);assert.equal(row.source_record_unavailable,false);
+});
+test('Prague and Pardubice still ingest via their existing key and remain reconciliation candidates',async()=>{
+  for(const [source,region,id,externalId] of [['github_actions_praha_atom','praha','praha:esp-check',crypto.randomUUID()],['github_actions_pardubicky_rss','pardubicky','pardubicky:esp-check','900006']]){
+    const ext=region==='praha'?'urn:uuid:'+externalId:externalId;
+    const item={id,source:region,externalId:ext,title:'Technická pomoc',link:'https://example.test/'+id,
+      pubDate:new Date().toISOString(),reportedAt:new Date().toISOString(),isClosed:false,isJpoEvent:true,
+      statusSource:region==='praha'?'source_estimated_open':'explicit_open',statusText:'probíhá zásah'};
+    const r=await request('/api/ingest',{source,items:[item]},process.env.API_KEY,'X-API-Key');
+    assert.equal(r.status,200);assert.equal(r.data.accepted,1);
+  }
+  const rows=await listReconciliationCandidates({scope:'full'});assert.ok(rows.some(x=>x.source==='praha'));assert.ok(rows.some(x=>x.source==='pardubicky'));
+});
+test('fresh heartbeat records source availability; stale RSS cannot report fresh source health',async()=>{
+  assert.equal((await request('/api/ingest/esp/heartbeat',{lastRssAt:new Date().toISOString()})).status,200);
+  assert.equal((await request('/api/ingest/esp/heartbeat',{lastRssAt:iso(first)})).status,400);
+});
+test('missing acknowledgement after commit is retried without duplicate or lost observations',async()=>{
+  const original=pool.query;
+  let fail=true;
+  pool.query=async(sql,values)=>{
+    if(fail && String(sql).includes('INSERT INTO ingest_log')) {fail=false;throw new Error('simulated_response_failure');}
+    return original(sql,values);
+  };
+  const e=event('RSS_FEED_900007');
+  try { assert.equal((await send([e])).status,500); } finally {pool.query=original;}
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM events WHERE id=$1',[e.id])).rows[0].n,1);
+  const retry=await send([e]);assert.equal(retry.status,200);assert.deepEqual(retry.data.acknowledged,[e.id]);assert.equal(retry.data.unchanged,1);
+});
+test('additive migrations can rerun without losing observations',async()=>{
+  await initDb();const row=(await pool.query('SELECT * FROM events WHERE id=$1',[event().id])).rows[0];assert.equal(Number(row.esp_duration_seconds),153);
+});

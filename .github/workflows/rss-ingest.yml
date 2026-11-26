@@ -26,14 +26,6 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Import Středočeský RSS into FireWatch
-        id: stredocesky
-        continue-on-error: true
-        run: node scripts/rss-push.js
-        env:
-          FIREWATCH_INGEST_URL: ${{ secrets.FIREWATCH_INGEST_URL }}
-          FIREWATCH_API_KEY: ${{ secrets.FIREWATCH_API_KEY }}
-          RSS2JSON_API_KEY: ${{ secrets.RSS2JSON_API_KEY }}
       - name: Import Praha Atom into FireWatch
         id: praha
         continue-on-error: true
@@ -65,5 +57,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          echo "stredocesky=${{ steps.stredocesky.outcome }} praha=${{ steps.praha.outcome }} pardubicky=${{ steps.pardubicky.outcome }} reconciliation=${{ steps.reconcile.outcome }}"
-          test "${{ steps.stredocesky.outcome }}" = success -a "${{ steps.praha.outcome }}" = success -a "${{ steps.pardubicky.outcome }}" = success -a "${{ steps.reconcile.outcome }}" = success
+          echo "praha=${{ steps.praha.outcome }} pardubicky=${{ steps.pardubicky.outcome }} reconciliation=${{ steps.reconcile.outcome }}"
+          test "${{ steps.praha.outcome }}" = success -a "${{ steps.pardubicky.outcome }}" = success -a "${{ steps.reconcile.outcome }}" = success

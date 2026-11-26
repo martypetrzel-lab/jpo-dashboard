@@ -26,7 +26,21 @@ function observedMinutes(from,to) {
   const value=Math.ceil((end-start)/60000);
   return value>0&&value<=MAX_EVENT_DURATION_MINUTES?value:null;
 }
+export function espObservedSeconds(event={},now=Date.now()) {
+  if (!event.esp_observed_at || event.duration_source==='manual' || event.esp_first_observed_open!==true) return null;
+  if (event.is_closed) {
+    const seconds=Number(event.esp_duration_seconds);
+    return event.esp_duration_seconds!=null && Number.isSafeInteger(seconds) && seconds>=0 ? seconds : null;
+  }
+  const first=Date.parse(event.esp_first_observed_at || '');
+  return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
+}
 export function durationForEvent(event={},now=Date.now()) {
+  if(event.esp_observed_at && event.duration_source!=='manual') {
+    const seconds=espObservedSeconds(event,now);
+    return seconds==null?null:Math.floor(seconds/60);
+  }
+
   // A verified start takes precedence over old first-seen estimate metadata.
   if (!event.is_closed && hasTrustedStart(event) && event.duration_source !== 'manual') {
     return positiveMinutes(event.start_time_iso, new Date(now).toISOString());
@@ -56,6 +70,13 @@ function observedDurationSource(event={}) {
   return null;
 }
 export function annotateEventTime(event={},now=Date.now()) {
+  if(event.esp_observed_at && event.duration_source!=='manual') {
+    const seconds=espObservedSeconds(event,now);
+    return {...event,duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),
+      duration_source:seconds==null?null:'esp_observed_estimate',duration_is_estimate:seconds!=null,
+      start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
+  }
+
   const trusted=hasTrustedStart(event);
   const source=event.source_kind==='rss' || event.source_updated_at;
   const normalized={...event,source_updated_at:event.source_updated_at || (source ? event.pub_date : null),start_time_iso:trusted ? event.start_time_iso : null,start_time_trusted:trusted,time_label:source ? 'Poslední aktualizace zdroje' : 'Čas události'};

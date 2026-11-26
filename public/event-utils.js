@@ -28,6 +28,14 @@
   }
   function duration(event, now = Date.now()) {
     if (!event) return null;
+    if (event.esp_observed_at && event.duration_source !== 'manual') {
+      if (event.esp_first_observed_open !== true) return null;
+      const first=Date.parse(event.esp_first_observed_at || '');
+      const seconds=event.is_closed ? (event.esp_duration_seconds==null?null:Number(event.esp_duration_seconds))
+        : Number.isFinite(first)&&first<=now?Math.floor((now-first)/1000):null;
+      return seconds!=null && Number.isFinite(seconds) && seconds>=0?Math.floor(seconds/60):null;
+    }
+
     const trustedStart = event.start_time_trusted === true || (event.start_time_trusted !== false && event.start_time_source !== 'legacy_manual_unverified' && ['rss_description','explicit','manual','esp'].includes(event.start_time_source));
     if (!event.is_closed && trustedStart && event.duration_source !== 'manual') {
       const start=Date.parse(event.start_time_iso||''),minutes=Math.floor((now-start)/60000);
@@ -60,10 +68,16 @@
       && Number.isFinite(firstSeen) && now>=firstSeen && now-firstSeen<60000;
     if(firstMinute)minutes=0;
     const estimate=(minutes!=null)&&(event?.duration_is_estimate===true||event?.duration_is_estimate==='true');
-    return {minutes,estimate,tooltip:minutes==null?'Délku nelze určit – zdroj neposkytuje čas zahájení.':event?.duration_source==='first_seen_to_closed_observed_estimate'?'Orientační doba od prvního zachycení do okamžiku, kdy FireWatch poprvé zaznamenal stav ukončená. Skutečný začátek ani konec zdroj neposkytuje.':estimate?'Orientační doba od prvního zachycení události FireWatch. Skutečný začátek zásahu zdroj neposkytuje.':'Délka ze skutečného nebo ručně ověřeného začátku a konce zásahu.'};
+    return {minutes,estimate,tooltip:minutes==null?'Délku nelze určit – zdroj neposkytuje čas zahájení.':event?.esp_observed_at?'Doba od prvního zachycení ESP do detekce ukončení, případně do současnosti. Zpoždění RSS a výpadky mohou měření ovlivnit.':event?.duration_source==='first_seen_to_closed_observed_estimate'?'Orientační doba od prvního zachycení do okamžiku, kdy FireWatch poprvé zaznamenal stav ukončená. Skutečný začátek ani konec zdroj neposkytuje.':estimate?'Orientační doba od prvního zachycení události FireWatch. Skutečný začátek zásahu zdroj neposkytuje.':'Délka ze skutečného nebo ručně ověřeného začátku a konce zásahu.'};
   }
   function durationText(event,now=Date.now()){
     const info=durationInfo(event,now);if(info.minutes==null)return '—';
+    if(event?.esp_observed_at && event.duration_source!=='manual') {
+      const first=Date.parse(event.esp_first_observed_at || '');
+      const seconds=event.is_closed?Number(event.esp_duration_seconds):Math.floor((now-first)/1000);
+      return '≈ '+Math.floor(seconds/3600)+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    }
+
     if(info.minutes===0&&info.estimate)return '≈ < 1 min';
     const h=Math.floor(info.minutes/60),m=Math.round(info.minutes%60),value=h>0?h+' h '+m+' min':m+' min';
     return (info.estimate?'≈ ':'')+value;
