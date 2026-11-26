@@ -29,6 +29,7 @@ export function historicalObservation(row, now = Date.now()) {
 }
 
 export function registrationSeconds(row, now = Date.now()) {
+  if(row.closure_inferred)return null;
   if (Number(row.observation_model_version)!==1 || row.registration_was_open!==true || !Number.isFinite(ms(row.registered_at))) return null;
   if (row.closed_observed_at) {
     const seconds=Math.floor((ms(row.closed_observed_at)-ms(row.registered_at))/1000);

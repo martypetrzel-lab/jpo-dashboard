@@ -1,5 +1,18 @@
 🔥 Firewatch CZ – představení projektu
 
+## Staré neověřené otevřené události
+
+Po 72 hodinách bez doložené aktuální aktivity se otevřený záznam automaticky
+vyřadí z aktivních a označí **pravděpodobně ukončeno**. Nejde o potvrzený čas
+ukončení: délka i čas konce se zobrazují jako neznámé. Rozhodnutí a původní
+hodnoty jsou v `stale_activity_audit`. Kontrola běží po startu a každých 10 minut.
+
+Neúspěšná kontrola ani opakované načtení starého neurčeného stavu nejsou
+potvrzením aktivity. U ESP rozhoduje čas zařízení, ne čas doručení HTTP.
+Nové skutečné potvrzení může záznam znovu otevřít; opakování starého neurčeného
+stavu ho neobnoví a mezera v evidenci nevytvoří smyšlenou délku. Ruční stav
+a čerstvá pozitivní pozorování jsou chráněné.
+
 ## Délka zásahu
 
 Sloupec **Délka** používá jednotné měření: první doložená neukončená registrace

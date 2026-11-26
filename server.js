@@ -1,3 +1,4 @@
+import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
 import { upsertEspEvent } from './esp-store.js';
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
@@ -3947,6 +3948,18 @@ export async function startServer() {
   geocodeJobsActive=true;
 await initDbWithRetry();
 await ensureInitialAdmin();
+let activityInferenceRunning=false;
+const inferOldActivity=async()=>{
+  if(activityInferenceRunning)return;
+  activityInferenceRunning=true;
+  try {
+    const result=await inferStaleActivities(pool,{hours:72});
+    if(result.inferred.length) console.info('[stale-activity]',JSON.stringify(result));
+  } catch(error) {console.error('[stale-activity]',error.code || 'inference_failed');}
+  finally {activityInferenceRunning=false;}
+};
+await inferOldActivity();
+const activityInferenceTimer=setInterval(inferOldActivity,10*60*1000);
 
 // start stale closer loop (ESP-only)
 await runStaleAutoClose();
@@ -4010,6 +4023,7 @@ async function shutdown(signal) {
   rssWorker?.stop();
   geocodeJobs.stop();
   clearInterval(staleCloseTimer);
+  clearInterval(activityInferenceTimer);
   clearInterval(reportsTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();

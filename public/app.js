@@ -593,6 +593,7 @@ function typeMeta(t) {
 
 function statusEmoji(value) {
   if (value && typeof value === "object") {
+    if (value.closure_inferred) return "⚪";
     if (value.status_source === "source_estimated_unknown") return "🟡";
     if (value.status_source === "source_estimated_open") return "🟠";
     if (value.status_source === "source_estimated_closed") return "☑️";
@@ -1068,6 +1069,7 @@ function majorReasonText(it) {
 }
 
 function statusLabelForEvent(it) {
+  if (it?.closure_inferred) return "pravděpodobně ukončeno";
   if (it?.manual_status_override === "active") return "ručně nastaveno: probíhá zásah";
   if (it?.manual_status_override === "completed") return "ručně nastaveno: ukončená";
   if (it?.status_source === "explicit_open" || it?.statusSource === "explicit_open") return "probíhá zásah";
@@ -1334,7 +1336,7 @@ function renderMap(items) {
     const it=group.find(row=>!row.is_closed)||group[0];mapped+=group.length;
     const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(row=>!row.is_closed)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
     const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:group.every(row=>row.is_closed)?0.8:1});
-    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(ev.source==='praha'?'Praha':ev.source==='pardubicky'?'Pardubický kraj':'Středočeský kraj')+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(ev.is_closed?'closed':'active')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
+    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(ev.source==='praha'?'Praha':ev.source==='pardubicky'?'Pardubický kraj':'Středočeský kraj')+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(ev.is_closed?'closed':'active')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
     marker.bindPopup('<div class="fw-map-popup">'+(group.length>1?'<p>'+group.length+' událostí na stejném místě</p>':'')+popup+'</div>',{maxWidth:340,keepInView:true,autoPanPadding:[16,16]});
     marker.addTo(sourceLayers[it.source] || sourceLayers.stredocesky);mapEventPoints.push([it.lat,it.lon]);
     if(popupPoint===it.lat+'|'+it.lon){
@@ -3576,9 +3578,9 @@ async function openEventDetailModal(id) {
         ${eventDetailLine(ev.time_label || "Čas události", detailDateText(ev.source_updated_at || ev.pub_date || ev.created_at))}
         ${ev.reported_at ? eventDetailLine("Ohlášeno zdrojem", detailDateText(ev.reported_at)) : ""}
         ${eventDetailLine("Začátek", detailDateText(ev.start_time_iso))}
-        ${eventDetailLine("Konec", ev.is_closed && (ev.end_time_source || ["rss_end_time","esp_duration","explicit","manual"].includes(ev.duration_source)) ? detailDateText(ev.end_time_iso) : "—")}
+        ${eventDetailLine("Konec", !ev.closure_inferred && ev.is_closed && (ev.end_time_source || ["rss_end_time","esp_duration","explicit","manual"].includes(ev.duration_source)) ? detailDateText(ev.end_time_iso) : "—")}
         ${ev.registered_at ? eventDetailLine("První registrace", detailDateText(ev.registered_at)) : ev.duration_is_estimate && ev.first_seen_at ? eventDetailLine("První zachycení FireWatch", detailDateText(ev.first_seen_at)) : ""}
-        ${ev.closed_observed_at ? eventDetailLine("Zjištěné ukončení", detailDateText(ev.closed_observed_at)) : ""}
+        ${!ev.closure_inferred && ev.closed_observed_at ? eventDetailLine("Zjištěné ukončení", detailDateText(ev.closed_observed_at)) : ""}
         ${ev.duration_source === "first_seen_to_closed_observed_estimate" && ev.status_changed_at ? eventDetailLine("Ukončení zaznamenáno FireWatch", detailDateText(ev.status_changed_at)) : ""}
         ${eventDetailLine("Obec", ev.geo_municipality || ev.city_text || "")}
         ${eventDetailLine("Část obce / ulice", [ev.city_part, ev.street].filter(Boolean).join(" · ") || "—")}
@@ -3595,6 +3597,7 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Jednotky uvedené zdrojem", Array.isArray(ev.responding_units) && ev.responding_units.length ? ev.responding_units.join(", ") : "—")}
         ${ev.cross_region_assistance ? eventDetailLine("Mezikrajská výpomoc", "Potvrzena zdrojem nebo ručním ověřením") : ""}
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
+        ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}
         <div class="eventDetailLine"><span>Délka</span><b>${durationHtml(ev)}</b></div>
         ${eventDetailLine("Stupeň", ev.alarm_level_text || "")}
         ${eventDetailLine("Význam", ev.major_reason || (ev.is_major_event ? "významná událost" : ""))}

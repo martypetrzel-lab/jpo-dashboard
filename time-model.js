@@ -37,6 +37,7 @@ export function espObservedSeconds(event={},now=Date.now()) {
   return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
 }
 export function durationForEvent(event={},now=Date.now()) {
+  if(event.closure_inferred)return null;
   if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
     const seconds=registrationSeconds(event,now);
     return seconds==null?null:Math.floor(seconds/60);
@@ -76,6 +77,8 @@ function observedDurationSource(event={}) {
   return null;
 }
 export function annotateEventTime(event={},now=Date.now()) {
+  if(event.closure_inferred) return {...event,duration_seconds:null,duration_min:null,duration_source:null,duration_is_estimate:false,
+    start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
   if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
     const seconds=registrationSeconds(event,now);
     return {...event,duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),
