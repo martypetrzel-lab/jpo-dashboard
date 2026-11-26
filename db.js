@@ -1,3 +1,4 @@
+import {ensureObservationSchema,backfillObservations} from './observation-store.js';
 import { centralFromEsp } from './esp-source.js';
 import {canImprove} from './geocoding.js';
 import { normalizeReportFilters, buildReportWhere } from "./report-query.js";
@@ -370,6 +371,11 @@ export async function initDb() {
     `UPDATE events SET duration_min = NULL WHERE duration_min IS NOT NULL AND duration_min > $1`,
     [MAX_DURATION_MINUTES]
   );
+  await ensureObservationSchema(pool);
+  if(process.env.OBSERVATION_MODEL_ENABLED==='1') {
+    const summary=await backfillObservations(pool,{apply:process.env.OBSERVATION_BACKFILL_APPLY==='1'});
+    console.info('[observation-backfill]',JSON.stringify(summary));
+  }
 }
 
 function clampDuration(v) {
@@ -541,7 +547,7 @@ export async function getLongestCutoffIso() {
 
 export async function getEventMeta(id) {
   const res = await pool.query(
-    `SELECT esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, raw_payload, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, description_raw, event_type, is_closed, first_seen_at, pub_date, start_time_iso, end_time_iso, duration_min, duration_source, alarm_level, is_major_event, status_text, status_source, source_note, lat, lon, geo_source FROM events WHERE id=$1`,
+    `SELECT registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, raw_payload, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, description_raw, event_type, is_closed, first_seen_at, pub_date, start_time_iso, end_time_iso, duration_min, duration_source, alarm_level, is_major_event, status_text, status_source, source_note, lat, lon, geo_source FROM events WHERE id=$1`,
     [id]
   );
   return res.rows[0] || null;
@@ -549,7 +555,7 @@ export async function getEventMeta(id) {
 
 export async function getEventMetaBySourceExternal(source, externalId) {
   const res = await pool.query(
-    `SELECT esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, raw_payload, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, first_seen_status, first_seen_was_open, id, title, link, description_raw, event_type, is_closed, first_seen_at, status_text, status_source, lat, lon, geo_source FROM events WHERE source=$1 AND external_id=$2 LIMIT 1`,
+    `SELECT registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, raw_payload, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, first_seen_status, first_seen_was_open, id, title, link, description_raw, event_type, is_closed, first_seen_at, status_text, status_source, lat, lon, geo_source FROM events WHERE source=$1 AND external_id=$2 LIMIT 1`,
     [source, externalId]
   );
   return res.rows[0] || null;
@@ -1076,7 +1082,7 @@ export async function searchEventsAdmin({ q = "", limit = 50 } = {}) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, pub_date, city_text, place_text, status_text, event_type,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, pub_date, city_text, place_text, status_text, event_type,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
       alarm_level, alarm_level_text, is_major_event, major_reason,
       source_kind, source_note, lat, lon, created_at, last_seen_at
@@ -1304,7 +1310,7 @@ export async function getEventsFiltered(filters, limit = 400) {
   const sql =
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       place_text, city_text,
       status_text, event_type,
       description_raw,
@@ -1926,7 +1932,7 @@ export async function getEventsForPeriod(startIso, endExclusiveIso) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       place_text, city_text,
       status_text, event_type,
       description_raw,
@@ -1963,7 +1969,7 @@ export async function getEventsForPeriod(startIso, endExclusiveIso) {
 
 export async function getEventById(id) {
   const r = await pool.query(
-    `SELECT esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date, place_text, city_text, status_text, event_type,
+    `SELECT registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date, place_text, city_text, status_text, event_type,
             description_raw, start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
             alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
             source_status, normalized_status, last_source_check_at, status_changed_at, ended_at, ended_at_accuracy,
@@ -2000,7 +2006,7 @@ export async function listEventsForMajorBackfill(limit = 5000) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       place_text, city_text, status_text, event_type,
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
@@ -2057,7 +2063,7 @@ export async function getMajorEventsSummary(limit = 20) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       city_text, place_text, status_text, event_type,
       is_closed,
       alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
@@ -2079,7 +2085,7 @@ export async function getEventForManualEdit(id) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       place_text, city_text, status_text, event_type,
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
@@ -2184,7 +2190,7 @@ export async function getEventDetailById(id) {
   const r = await pool.query(
     `
     SELECT
-      esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
+      registered_at, registration_was_open, closed_observed_at, duration_seconds, registered_by, observation_reason, observation_model_version, esp_first_observed_at, esp_observed_at, esp_closed_observed_at, esp_first_observed_open, esp_duration_seconds, source, external_id, source_url, region, content_hash, is_jpo_event, reported_at, subtype, district_text, city_part, street, responding_units, status_observed_at, event_region, station_region, station_id, assignment_method, assignment_confidence, cross_region_assistance, source_kind, source_updated_at, start_time_source, end_time_source, first_seen_status, first_seen_was_open, duration_is_estimate, time_model_version, id, title, link, pub_date,
       place_text, city_text, status_text, event_type,
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,

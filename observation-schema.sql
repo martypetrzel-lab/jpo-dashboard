@@ -1,0 +1,118 @@
+-- @statement
+ALTER TABLE events
+  ADD COLUMN IF NOT EXISTS registered_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS registration_was_open BOOLEAN,
+  ADD COLUMN IF NOT EXISTS closed_observed_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS duration_seconds BIGINT,
+  ADD COLUMN IF NOT EXISTS registered_by TEXT,
+  ADD COLUMN IF NOT EXISTS observation_reason TEXT,
+  ADD COLUMN IF NOT EXISTS observation_model_version INTEGER NOT NULL DEFAULT 0
+-- @statement
+CREATE TABLE IF NOT EXISTS observation_model_control (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(id), enabled BOOLEAN NOT NULL DEFAULT FALSE
+)
+-- @statement
+INSERT INTO observation_model_control(id,enabled) VALUES(TRUE,FALSE) ON CONFLICT(id) DO NOTHING
+-- @statement
+CREATE TABLE IF NOT EXISTS observation_backfill_audit (
+  event_id TEXT PRIMARY KEY, previous_values JSONB NOT NULL, calculated_values JSONB NOT NULL,
+  reason TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+-- @statement
+CREATE TABLE IF NOT EXISTS observation_backfill_runs (
+  id TEXT PRIMARY KEY, summary JSONB NOT NULL, finished_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+-- @statement
+CREATE TABLE IF NOT EXISTS event_observation_history (
+  event_id TEXT NOT NULL, detected_at TIMESTAMPTZ NOT NULL, is_closed BOOLEAN NOT NULL,
+  observer TEXT NOT NULL, kind TEXT NOT NULL,
+  PRIMARY KEY(event_id,detected_at,observer,kind)
+)
+-- @statement
+CREATE INDEX IF NOT EXISTS idx_observation_first_closed_audit
+  ON event_reconciliation_audit(event_id,checked_at) WHERE new_normalized_status='completed'
+-- @statement
+CREATE OR REPLACE FUNCTION capture_event_registration() RETURNS trigger AS $body$
+DECLARE
+  initial BOOLEAN;
+  previous_version INTEGER := 0;
+  previous_registered TIMESTAMPTZ;
+  previous_closed TIMESTAMPTZ;
+  observed TIMESTAMPTZ := NOW();
+  ending TIMESTAMPTZ;
+BEGIN
+  IF NOT COALESCE((SELECT enabled FROM observation_model_control WHERE id=TRUE),FALSE) THEN RETURN NEW; END IF;
+  IF NEW.duration_source='manual' OR NEW.source_kind='manual' OR NEW.manual_status_override IS NOT NULL THEN RETURN NEW; END IF;
+  IF TG_OP='UPDATE' THEN
+    previous_version := OLD.observation_model_version;
+    previous_registered := OLD.registered_at;
+    previous_closed := OLD.closed_observed_at;
+  END IF;
+  IF previous_version=1 THEN
+    NEW.registered_at := OLD.registered_at;
+    NEW.registration_was_open := OLD.registration_was_open;
+    NEW.closed_observed_at := OLD.closed_observed_at;
+    NEW.registered_by := OLD.registered_by;
+  ELSE
+    NEW.registered_at := NULL; NEW.registration_was_open := NULL;
+    NEW.closed_observed_at := NULL; NEW.registered_by := NULL;
+    IF NEW.first_seen_was_open IS TRUE AND COALESCE(NEW.first_seen_status,'') !~* 'ukon[cč]|completed|closed' THEN
+      NEW.registered_at := NEW.first_seen_at;
+      NEW.registration_was_open := TRUE; NEW.registered_by := 'server';
+    END IF;
+  END IF;
+  IF NEW.source_kind='esp' THEN
+    -- The first upsert is only an intermediate state. Wait for the UPDATE of
+    -- the actual device clocks; never use the HTTP receipt time for ESP.
+    IF NEW.esp_observed_at IS NULL THEN RETURN NEW; END IF;
+    observed := NEW.esp_observed_at;
+    IF NEW.esp_first_observed_open IS TRUE AND
+       (NEW.registered_at IS NULL OR NEW.esp_first_observed_at<NEW.registered_at) THEN
+      NEW.registered_at := NEW.esp_first_observed_at;
+      NEW.registration_was_open := TRUE; NEW.registered_by := 'esp';
+    ELSIF NEW.registered_at IS NULL AND NEW.esp_first_observed_open IS FALSE THEN
+      NEW.registration_was_open := FALSE;
+    END IF;
+    ending := NEW.esp_closed_observed_at;
+  ELSE
+    IF TG_OP='INSERT' THEN
+      NEW.registered_at := NEW.first_seen_at;
+      NEW.registration_was_open := NOT NEW.is_closed; NEW.registered_by := 'server';
+      IF NEW.is_closed THEN ending := observed; END IF;
+    ELSIF NEW.is_closed AND NOT OLD.is_closed THEN
+      ending := observed;
+    ELSIF previous_version=0 AND NEW.is_closed AND NEW.normalized_status='completed'
+      AND COALESCE(NEW.duration_source,'') !~ 'stale|estimated_close|close_update' THEN
+      ending := NEW.status_changed_at;
+    END IF;
+  END IF;
+  IF NEW.registered_at>NOW()+INTERVAL '5 seconds' THEN
+    NEW.registered_at := NULL; NEW.registration_was_open := NULL;
+  END IF;
+  IF NEW.closed_observed_at IS NULL AND ending>=NEW.registered_at AND ending<=NOW()+INTERVAL '5 seconds' THEN
+    NEW.closed_observed_at := ending;
+  END IF;
+  NEW.duration_seconds := CASE WHEN NEW.registration_was_open IS TRUE AND NEW.closed_observed_at>=NEW.registered_at
+    THEN FLOOR(EXTRACT(EPOCH FROM NEW.closed_observed_at-NEW.registered_at))::bigint ELSE NULL END;
+  NEW.observation_model_version := 1;
+  NEW.observation_reason := CASE WHEN NEW.registration_was_open IS FALSE THEN 'first_seen_closed'
+    WHEN NEW.registered_at IS NULL OR NEW.registration_was_open IS NULL THEN 'missing_initial_state'
+    WHEN NEW.closed_observed_at IS NOT NULL THEN 'measured'
+    WHEN NEW.is_closed THEN 'missing_closed_observation' ELSE 'live' END;
+  IF previous_registered IS NULL AND NEW.registered_at IS NOT NULL AND NEW.registration_was_open IS NOT NULL THEN
+    INSERT INTO event_observation_history(event_id,detected_at,is_closed,observer,kind)
+      VALUES(NEW.id,NEW.registered_at,NOT NEW.registration_was_open,COALESCE(NEW.registered_by,'server'),'registration')
+      ON CONFLICT DO NOTHING;
+  END IF;
+  IF previous_closed IS NULL AND NEW.closed_observed_at IS NOT NULL THEN
+    INSERT INTO event_observation_history(event_id,detected_at,is_closed,observer,kind)
+      VALUES(NEW.id,NEW.closed_observed_at,TRUE,COALESCE(NEW.registered_by,'server'),'closure') ON CONFLICT DO NOTHING;
+  END IF;
+  RETURN NEW;
+END
+$body$ LANGUAGE plpgsql
+-- @statement
+DROP TRIGGER IF EXISTS event_registration_clock ON events
+-- @statement
+CREATE TRIGGER event_registration_clock BEFORE INSERT OR UPDATE OF is_closed,esp_observed_at,esp_closed_observed_at
+  ON events FOR EACH ROW EXECUTE FUNCTION capture_event_registration()

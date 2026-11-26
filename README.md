@@ -1,5 +1,31 @@
 🔥 Firewatch CZ – představení projektu
 
+## Délka zásahu
+
+Sloupec **Délka** používá jednotné měření: první doložená neukončená registrace
+a první zaznamenané ukončení. Aktivní čas běží průběžně, po ukončení se zmrazí.
+Zobrazení je `HH:MM:SS`; symbol přibližnosti upozorňuje na zpoždění zdroje.
+`pubDate`, poslední aktualizace, čas doručení na Railway ani oficiální konec
+z popisu RSS se nezaměňují za časy tohoto měření. Středočeský kraj stále
+přichází výhradně z ESP, ostatní dva kraje se registrují na serveru.
+
+První registraci a první ukončení uchovávají samostatné sloupce `registered_at`,
+`closed_observed_at`, `registration_was_open` a `duration_seconds`. Databázový
+záznam změny stavu chrání tyto časy před posunem při pozdějších aktualizacích.
+Pozorování ESP používají původní čas zařízení, nikoliv čas HTTP příjmu.
+Pro budoucí kontrolu vzniká také `event_observation_history`.
+
+Zpětný přepočet používá pouze doložený první neukončený stav a pozorovaný
+přechod do ukončení (`status_changed_at`, audit reconciliation nebo ESP).
+Prvně ukončené záznamy a chybějící historie zůstávají neznámé. Původní časy,
+stavy i ruční délky zůstávají zachované; výpočet a původní hodnoty jsou
+auditovány v `observation_backfill_audit` a souhrn v `observation_backfill_runs`.
+
+`OBSERVATION_MODEL_ENABLED=1` při startu připraví náhled přepočtu.
+`OBSERVATION_BACKFILL_APPLY=1` ho uplatní a zapne zaznamenávání dalších změn.
+Opakovaný start nepřepočítává dokončené záznamy a neposouvá začátky ani konce.
+Náhled ani aplikace nikdy nedopočítávají neznámé časy z `pubDate`.
+
 ## Středočeský kraj přes ESP32
 
 Produkční režim `STREDOCESKY_SOURCE=esp` přijímá automatická data Středočeského

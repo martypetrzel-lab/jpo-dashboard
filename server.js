@@ -3581,6 +3581,16 @@ function exportEventDuration(event) {
   const minutes=Number.isFinite(start)?Math.floor((Date.now()-start)/60000):null;
   return minutes>0 && minutes<=MAX_DURATION_MINUTES ? minutes : null;
 }
+function exportEventDurationText(event) {
+  const value=annotateEventTime(event);
+  if(Number(value.observation_model_version)===1 && value.duration_source!=='manual' && !value.manual_status_override && value.source_kind!=='manual') {
+    const seconds=value.duration_seconds;
+    if(seconds==null)return '—';
+    return '≈ '+String(Math.floor(seconds/3600)).padStart(2,'0')+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+  }
+  const minutes=exportEventDuration(event);
+  return (event.duration_is_estimate&&minutes!=null?'≈ ':'')+fmtDuration(minutes);
+}
 function fmtDuration(minutes,estimate=false) {
   return Number.isFinite(minutes)&&minutes>=0?formatMinutesLong(minutes):"—";
 }
@@ -3619,8 +3629,7 @@ app.get("/api/export.csv", safeRoute(async (req, res) => {
     const zdroj = csvEscape(eventSourceLabel(r));
     const typ = csvEscape(typeLabel(r.event_type || "other"));
     const mesto = csvEscape(r.city_text || r.place_text || "");
-    const exportDuration=exportEventDuration(r);
-    const delka = csvEscape((r.duration_is_estimate&&exportDuration!=null?'≈ ':'')+fmtDuration(exportDuration));
+    const delka = csvEscape(exportEventDurationText(r));
     const nazev = csvEscape(r.title || "");
     const link = csvEscape(r.link || "");
     const kategorie = csvEscape(r.is_jpo_event === false ? "ostatni krizova udalost" : "JPO/HZS");
@@ -3710,8 +3719,7 @@ app.get("/api/export.pdf", safeRoute(async (req, res) => {
     const state = r.status_text || (r.is_closed ? "UKONČENO" : "AKTIVNÍ");
     const typ = `${typeLabel(r.event_type || "other")} · ${eventSourceLabel(r)} · ${r.is_jpo_event === false ? "ostatní krizová" : "JPO/HZS"}`;
     const city = r.city_text || r.place_text || "";
-    const exportDuration=exportEventDuration(r);
-    const dur = (r.duration_is_estimate&&exportDuration!=null?'≈ ':'')+fmtDuration(exportDuration);
+    const dur = exportEventDurationText(r);
     const title = r.title || "";
 
     doc.fillColor("#000").text(time, col.time, y, { width: 120 });

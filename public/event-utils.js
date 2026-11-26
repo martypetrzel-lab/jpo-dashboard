@@ -26,8 +26,21 @@
     const time = row => {const t = Date.parse(row.start_time_iso || row.pub_date || '');return Number.isFinite(t) ? t : 0;};
     return [...items].sort((a,b) => (order === 'active' ? Number(!!a.is_closed)-Number(!!b.is_closed) : 0) || (order === 'oldest' ? time(a)-time(b) : time(b)-time(a)) || String(a.id).localeCompare(String(b.id)));
   }
+  function registrationSeconds(event,now=Date.now()) {
+    if(Number(event?.observation_model_version)!==1 || event.duration_source==='manual' || event.manual_status_override || event.source_kind==='manual')return null;
+    if(event.registration_was_open!==true)return null;
+    const first=Date.parse(event.registered_at||'');
+    const end=event.closed_observed_at?Date.parse(event.closed_observed_at):(event.is_closed?NaN:now);
+    const seconds=Math.floor((end-first)/1000);
+    return Number.isSafeInteger(seconds)&&seconds>=0?seconds:null;
+  }
   function duration(event, now = Date.now()) {
     if (!event) return null;
+    if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
+      const seconds=registrationSeconds(event,now);
+      return seconds==null?null:Math.floor(seconds/60);
+    }
+
     if (event.esp_observed_at && event.duration_source !== 'manual') {
       if (event.esp_first_observed_open !== true) return null;
       const first=Date.parse(event.esp_first_observed_at || '');
@@ -68,10 +81,20 @@
       && Number.isFinite(firstSeen) && now>=firstSeen && now-firstSeen<60000;
     if(firstMinute)minutes=0;
     const estimate=(minutes!=null)&&(event?.duration_is_estimate===true||event?.duration_is_estimate==='true');
+    if(Number(event?.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
+      const tooltip=minutes==null ? 'Délku nelze doložit: chybí první neukončená registrace nebo zaznamenané ukončení.'
+        : 'Výpočet od první registrace do prvního zjištěného ukončení, u aktivní události do současnosti. Zdroj může mít zpoždění.';
+      return {minutes,estimate:minutes!=null,tooltip};
+    }
     return {minutes,estimate,tooltip:minutes==null?'Délku nelze určit – zdroj neposkytuje čas zahájení.':event?.esp_observed_at?'Doba od prvního zachycení ESP do detekce ukončení, případně do současnosti. Zpoždění RSS a výpadky mohou měření ovlivnit.':event?.duration_source==='first_seen_to_closed_observed_estimate'?'Orientační doba od prvního zachycení do okamžiku, kdy FireWatch poprvé zaznamenal stav ukončená. Skutečný začátek ani konec zdroj neposkytuje.':estimate?'Orientační doba od prvního zachycení události FireWatch. Skutečný začátek zásahu zdroj neposkytuje.':'Délka ze skutečného nebo ručně ověřeného začátku a konce zásahu.'};
   }
   function durationText(event,now=Date.now()){
     const info=durationInfo(event,now);if(info.minutes==null)return '—';
+    if(Number(event?.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
+      const seconds=registrationSeconds(event,now);
+      return '≈ '+String(Math.floor(seconds/3600)).padStart(2,'0')+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    }
+
     if(event?.esp_observed_at && event.duration_source!=='manual') {
       const first=Date.parse(event.esp_first_observed_at || '');
       const seconds=event.is_closed?Number(event.esp_duration_seconds):Math.floor((now-first)/1000);
@@ -101,5 +124,5 @@
     for(const offset of [120,60]){const date=new Date(wall-offset*60000);if(pragueInput(date.toISOString())===normalized)return date.toISOString();}
     return null;
   }
-  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,sortEvents,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
+  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
 })(globalThis);
