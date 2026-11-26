@@ -21,6 +21,9 @@ test('queries retain known district on every fallback and start with specific lo
 test('district aliases and diacritics normalize without changing meaning',()=>{
  assert.equal(normalizeDistrict('okres Praha Východ'),'Praha-východ');assert.equal(normalizeDistrict('Praha západ'),'Praha-západ');
  assert.equal(evaluateCandidate(candidate({address:{...candidate().address,village:'Dobrejovice'}}),context).accepted,true);
+ const currentNominatim={lat:'50.0815167',lon:'14.2585743',addresstype:'town',name:'Hostivice',display_name:'Hostivice, okres Praha-západ, Středočeský kraj, Česko',address:{town:'Hostivice',district:'okres Praha-západ',region:'Středočeský kraj',country:'Česko',country_code:'cz'}};
+ const hostivice=eventLocation({city_text:'Hostivice',description_raw:'stav: probíhá zásah<br>Hostivice<br>okres Praha Západ'});
+ assert.equal(evaluateCandidate(currentNominatim,hostivice).precision,'municipality');
 });
 test('unique municipality is accepted with explicit approximate precision',()=>{
  const result=evaluateCandidate(candidate(),context);assert.equal(result.precision,'municipality');assert.equal(result.confidence,70);

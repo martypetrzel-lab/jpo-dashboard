@@ -1844,6 +1844,29 @@ export async function getEventsMissingCoords(limit = 50, day = "today") {
   return r.rows || [];
 }
 
+// A small, current-only retry queue repairs points that an older address-field
+// parser rejected. The geocoder itself serializes and caches provider requests.
+export async function getCentralGeocodeRetryIds(limit = 30) {
+  const lim=Math.max(1,Math.min(Number(limit)||30,50));
+  const result=await pool.query(`
+    SELECT id
+    FROM events
+    WHERE source='stredocesky'
+      AND lat IS NULL AND lon IS NULL
+      AND geo_verified=FALSE
+      AND COALESCE(geo_source,'') NOT ILIKE '%manual%'
+      AND COALESCE(geo_source,'') NOT ILIKE '%admin%'
+      AND (
+        is_closed=FALSE OR
+        (COALESCE(NULLIF(pub_date,'')::timestamptz,created_at) AT TIME ZONE 'Europe/Prague')::date
+          >= (NOW() AT TIME ZONE 'Europe/Prague')::date - 1
+      )
+    ORDER BY is_closed ASC,last_seen_at DESC
+    LIMIT $1
+  `,[lim]);
+  return result.rows.map(row=>row.id);
+}
+
 
 // ======================
 // Archived analytical reports

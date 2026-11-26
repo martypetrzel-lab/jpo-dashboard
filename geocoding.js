@@ -6,7 +6,10 @@ export const insideStc = (lat,lon) => insideCz(lat,lon) && lat>=49.3 && lat<=50.
 export const insidePraha = (lat,lon) => insideCz(lat,lon) && lat>=49.94 && lat<=50.18 && lon>=14.22 && lon<=14.71;
 export const insidePardubicky = (lat,lon) => insideCz(lat,lon) && lat>=49.50 && lat<=50.22 && lon>=15.35 && lon<=16.87;
 const insideForContext=context=>context.source==='praha'?insidePraha:context.source==='pardubicky'?insidePardubicky:insideStc;
-export function cacheKey(context) {return ['v2',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
+// v3 invalidates negative v2 results produced before Nominatim's `district`
+// address field was understood.
+export function cacheKey(context) {return ['v3',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
+const candidateDistrict=address=>normalizeDistrict(address.district || address.county || address.state_district || '');
 export function buildQueries(context) {
   if (context.source === 'praha') return buildPrahaQueries(context);
   if (context.source === 'pardubicky') return buildPardubickyQueries(context);
@@ -60,7 +63,7 @@ export function evaluateCandidate(candidate, context) {
   if(String(address.country_code || '').toLowerCase() !== 'cz')return reject('country_mismatch');
   if(!insideStc(lat,lon))return reject('outside_expected_area');
   if(!/^(stredocesky kraj|central bohemia|central bohemian region)$/.test(normalizeName(address.state || address.region)))return reject('state_mismatch');
-  if(context.district && normalizeName(normalizeDistrict(address.county || address.state_district))!==normalizeName(context.district))return reject('district_mismatch');
+  if(context.district && normalizeName(candidateDistrict(address))!==normalizeName(context.district))return reject('district_mismatch');
   const type=candidate.addresstype || candidate.type;
   if(['county','state','region','country','state_district'].includes(type))return reject('administrative_result');
   const municipality=[address.city,address.town,address.village,address.municipality];
@@ -80,7 +83,7 @@ export function evaluatePardubickyCandidate(candidate,context){
   if(String(address.country_code||'').toLowerCase()!=='cz')return reject('country_mismatch');
   if(!insidePardubicky(lat,lon))return reject('outside_expected_area');
   if(!/^(pardubicky kraj|pardubice region)$/.test(normalizeName(address.state||address.region)))return reject('state_mismatch');
-  if(context.district&&normalizeName(normalizeDistrict(address.county||address.state_district))!==normalizeName(context.district))return reject('district_mismatch');
+  if(context.district&&normalizeName(candidateDistrict(address))!==normalizeName(context.district))return reject('district_mismatch');
   const type=candidate.addresstype||candidate.type;if(['county','state','region','country','state_district'].includes(type))return reject('administrative_result');
   const municipalities=[address.city,address.town,address.village,address.municipality];if(!municipalities.some(value=>normalizeName(value)===normalizeName(context.municipality)))return reject('municipality_mismatch');
   const detail=normalizeName(context.detail),road=normalizeName(address.road||candidate.name);

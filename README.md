@@ -299,3 +299,5 @@ Skript provádí nejvýše dva síťové pokusy, používá omezené timeouty, p
 ## Vzhled Ember (26. 11. 2026)
 
 Nové hasičské téma, prostorový štít na úvodní stránce, responzivní přehled a navigace. Animace respektují omezený pohyb. FireTalk byl odstraněn včetně klienta, relay serveru a závislosti ws; WebSocket upgrade vrací 410. Účty a historie zásahů se nemažou.
+
+Štít doplňuje lehká CSS animace plamene a jisker bez videa či dalšího síťového požadavku. Geokódování Středočeského kraje rozpoznává současná pole `district` i `region` z Nominatim, používá novou verzi kontextové cache a při startu zařadí omezený počet aktuálních chybějících bodů k opakovanému dohledání. Dotazy zůstávají sériové a jejich výsledky se ukládají do cache.

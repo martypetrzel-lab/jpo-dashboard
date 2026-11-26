@@ -98,6 +98,7 @@ import {
   listPendingOpsRequests,
   decideOpsRequest,
   getEventsMissingCoords,
+  getCentralGeocodeRetryIds,
   getEventById,
   listEventsWithCoords,
   upsertArchivedReport,
@@ -3949,6 +3950,9 @@ export async function startServer() {
   geocodeJobsActive=true;
 await initDbWithRetry();
 await ensureInitialAdmin();
+const geocodeRetryIds=await getCentralGeocodeRetryIds(30);
+for(const id of geocodeRetryIds)geocodeJobs.enqueue(id);
+if(geocodeRetryIds.length)console.info('[geocode]',JSON.stringify({queued_current_central:geocodeRetryIds.length}));
 let activityInferenceRunning=false;
 const inferOldActivity=async()=>{
   if(activityInferenceRunning)return;
