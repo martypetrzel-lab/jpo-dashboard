@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="styles.css" />
 
   <link rel="stylesheet" href="interface.css" />
-  <link rel="stylesheet" href="redesign.css?v=ember-dashboard-fire-4" />
+  <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -497,8 +497,16 @@
     <section id="cityRankCard" class="card cityRankCard v28MiniPanel">
       <div class="cardHeader">
         <h2>Žebříček měst</h2>
-        <div class="hint">Top 15 (30 dní)</div>
+        <label class="cityRankPeriodLabel" for="cityRankPeriod">
+          <span>Období</span>
+          <select id="cityRankPeriod">
+            <option value="month" selected>Tento měsíc</option>
+            <option value="last30">Posledních 30 dní</option>
+            <option value="year">Tento rok</option>
+          </select>
+        </label>
       </div>
+      <div class="hint cityRankPeriodHint" id="cityRankPeriodHint">Top 15 od začátku měsíce</div>
       <div class="list" id="topCities"></div>
     </section>
 
@@ -1166,7 +1174,7 @@ Události bez souřadnic</div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=central-duration-1"></script>
-  <script src="app.js?v=ember-1"></script>
+  <script src="app.js?v=city-rank-periods-5"></script>
 
   
 </div>

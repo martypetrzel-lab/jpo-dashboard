@@ -1507,17 +1507,75 @@ export async function getStatsFiltered(filters) {
   whereAll.push(`is_jpo_event IS DISTINCT FROM FALSE`);
   const whereAllSql = `WHERE ${whereAll.join(" AND ")}`;
 
-  const topCities = await pool.query(
-    `
-    SELECT COALESCE(NULLIF(city_text,''), NULLIF(place_text,''), '(neznámé)') AS city, COUNT(*)::int AS count
-    FROM events
-    ${whereAllSql}
-    GROUP BY city
-    ORDER BY count DESC
-    LIMIT 15;
-    `,
-    paramsAll
-  );
+  // Žebříček měst má vlastní období. Nesmí přebírat denní filtr hlavního
+  // přehledu, jinak se volba „Dnes“ tváří jako měsíční statistika.
+  const cityRankWhere = [];
+  const cityRankParams = [];
+  let cityRankI = 1;
+
+  if (types.length) {
+    cityRankWhere.push(`event_type = ANY($${cityRankI}::text[])`);
+    cityRankParams.push(types);
+    cityRankI++;
+  }
+  if (city) {
+    cityRankWhere.push(`(COALESCE(city_text,'') ILIKE $${cityRankI} OR COALESCE(place_text,'') ILIKE $${cityRankI})`);
+    cityRankParams.push(`%${city}%`);
+    cityRankI++;
+  }
+  if (source !== "all") {
+    cityRankWhere.push(`source = $${cityRankI}`);
+    cityRankParams.push(source);
+    cityRankI++;
+  }
+  if (status === "open") cityRankWhere.push(`is_closed = FALSE`);
+  if (status === "closed") cityRankWhere.push(`is_closed = TRUE`);
+  cityRankWhere.push(`is_jpo_event IS DISTINCT FROM FALSE`);
+
+  const cityRankTime = `(${eventTimeSql()} AT TIME ZONE 'Europe/Prague')`;
+  const cityRankQuery = async (period) => {
+    const clauses = [...cityRankWhere];
+    const params = [...cityRankParams];
+    let i = cityRankI;
+
+    if (period === "month") {
+      if (month) {
+        clauses.push(`date_trunc('month', ${cityRankTime}) = date_trunc('month', to_date($${i}, 'YYYY-MM'))`);
+        params.push(month);
+        i++;
+      } else {
+        clauses.push(`date_trunc('month', ${cityRankTime}) = date_trunc('month', NOW() AT TIME ZONE 'Europe/Prague')`);
+      }
+    } else if (period === "last30") {
+      clauses.push(`(${cityRankTime})::date BETWEEN (NOW() AT TIME ZONE 'Europe/Prague')::date - 29 AND (NOW() AT TIME ZONE 'Europe/Prague')::date`);
+    } else {
+      const selectedYear = month ? Number(month.slice(0, 4)) : null;
+      if (selectedYear) {
+        clauses.push(`EXTRACT(YEAR FROM ${cityRankTime}) = $${i}::int`);
+        params.push(selectedYear);
+        i++;
+      } else {
+        clauses.push(`date_trunc('year', ${cityRankTime}) = date_trunc('year', NOW() AT TIME ZONE 'Europe/Prague')`);
+      }
+    }
+
+    return pool.query(
+      `SELECT COALESCE(NULLIF(city_text,''), NULLIF(place_text,''), '(neznámé)') AS city,
+              COUNT(*)::int AS count
+       FROM events
+       WHERE ${clauses.join(" AND ")}
+       GROUP BY city
+       ORDER BY count DESC, city ASC
+       LIMIT 15`,
+      params
+    );
+  };
+
+  const [topCitiesMonth, topCitiesLast30, topCitiesYear] = await Promise.all([
+    cityRankQuery("month"),
+    cityRankQuery("last30"),
+    cityRankQuery("year")
+  ]);
 
 
   // -----------------------------
@@ -1690,7 +1748,16 @@ export async function getStatsFiltered(filters) {
   return {
     byDay: byDay.rows,
     byType: byType.rows,
-    topCities: topCities.rows,
+    topCities: topCitiesMonth.rows,
+    topCitiesPeriods: {
+      month: topCitiesMonth.rows,
+      last30: topCitiesLast30.rows,
+      year: topCitiesYear.rows
+    },
+    topCitiesReference: {
+      month: month || null,
+      year: month ? Number(month.slice(0, 4)) : null
+    },
     openVsClosed: openVsClosed.rows[0] || { open: 0, closed: 0 },
     longest: longestRows,
     majorSummary: majorSummary.rows[0] || { major_count: 0, alarm_level_3_plus: 0, special_alarm_level: 0 },
@@ -2563,3 +2630,4 @@ export async function reconciliationDryRunAudit() {
   const duplicates = await pool.query(`SELECT source,external_id,COUNT(*)::int AS count FROM events WHERE external_id IS NOT NULL GROUP BY source,external_id HAVING COUNT(*)>1`);
   return { issues: result.rows || [], duplicates: duplicates.rows || [] };
 }
+

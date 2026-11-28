@@ -48,6 +48,16 @@ test("longest statistics include trusted closed durations and exclude inferred m
  assert.ok(!csv.includes('200 min'));
  await pool.query("DELETE FROM events WHERE id IN ('stats-praha','stats-pardubicky')");
 });
+test("city ranking uses month, rolling 30 days and year independently of the daily overview",async()=>{
+ const month=dateKey().slice(0,7),city='City ranking fixture';
+ await pool.query("INSERT INTO events(id,title,link,city_text,pub_date,is_closed,source) VALUES ('city-rank-today','Test','https://example.test',$1,$2,false,'stredocesky'),('city-rank-month','Test','https://example.test',$1,$3,true,'stredocesky')",[city,new Date().toISOString(),`${month}-01T12:00:00Z`]);
+ const stats=await getStatsFiltered({day:'today',city});
+ assert.equal(stats.topCitiesPeriods.month.find(row=>row.city===city)?.count,2);
+ assert.equal(stats.topCitiesPeriods.year.find(row=>row.city===city)?.count,2);
+ assert.ok(Array.isArray(stats.topCitiesPeriods.last30));
+ assert.deepEqual(stats.topCities,stats.topCitiesPeriods.month);
+ await pool.query("DELETE FROM events WHERE id IN ('city-rank-today','city-rank-month')");
+});
 test("CSV and PDF exports preserve filters, Prague time and safe trusted duration",async()=>{
  await pool.query("UPDATE events SET title='=2+2',pub_date='2026-09-17T10:23:47Z' WHERE id='stats-trusted'");
  const csv=await fetch(base+'/api/export.csv?day=all&city=Stats%20fixture&status=closed&limit=10');assert.equal(csv.status,200);
@@ -473,3 +483,4 @@ test('legacy manual editing preserves raw possible manual start without presenti
 test('legacy explicit manual status/start is preserved as manual rather than demoted by coordinate history',async()=>{
  const first=event('time-old-proven-manual');await ingest([first]);await pool.query("UPDATE events SET start_time_iso='2026-09-17T14:30:00Z',start_time_source=NULL,status_source='manual',geo_source='manual_event_edit' WHERE id=$1",[first.id]);await ingest([first]);const row=await getEventMeta(first.id);assert.equal(row.start_time_iso,'2026-09-17T14:30:00Z');assert.equal(row.start_time_source,'manual');
 });
+

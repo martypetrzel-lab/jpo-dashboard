@@ -1395,12 +1395,35 @@ function renderCounts(openCount, closedCount, categorySplit = null) {
 function renderTopCities(list) {
   const wrap = document.getElementById("topCities");
   wrap.innerHTML = "";
+  if (!list.length) {
+    wrap.innerHTML = '<div class="emptyState">Pro zvolené období nejsou žádná data.</div>';
+    return;
+  }
   for (const it of list) {
     const div = document.createElement("div");
     div.className = "listItem";
     div.innerHTML = `<b>${escapeHtml(it.city)}</b><span>${escapeHtml(it.count)}×</span>`;
     wrap.appendChild(div);
   }
+}
+
+function renderSelectedCityRanking(stats = latestStatsSnapshot) {
+  const period = document.getElementById("cityRankPeriod")?.value || "month";
+  const periods = stats?.topCitiesPeriods || {};
+  const list = periods[period] || stats?.topCities || [];
+  const selectedMonth = stats?.topCitiesReference?.month || document.getElementById("monthInput")?.value || "";
+  const selectedYear = stats?.topCitiesReference?.year || (selectedMonth ? Number(selectedMonth.slice(0, 4)) : new Date().getFullYear());
+  const hint = document.getElementById("cityRankPeriodHint");
+  if (hint) {
+    hint.textContent = period === "last30"
+      ? "Top 15 za posledních 30 kalendářních dní"
+      : period === "year"
+        ? `Top 15 za rok ${selectedYear}`
+        : selectedMonth
+          ? `Top 15 za měsíc ${selectedMonth}`
+          : "Top 15 od začátku aktuálního měsíce";
+  }
+  renderTopCities(list);
 }
 
 function renderLongest(list) {
@@ -1801,7 +1824,7 @@ async function loadAll(options = {}) {
     if (typeof renderActiveClosedTypeBreakdown === "function") {
       renderActiveClosedTypeBreakdown(items);
     }
-    renderTopCities(statsJson.topCities || []);
+    renderSelectedCityRanking(statsJson);
     renderLongest(statsJson.longest || []);
 
     const missing = items.filter(x => !hasValidCoords(x)).length;
@@ -4154,6 +4177,7 @@ document.getElementById("exportPdfBtn").addEventListener("click", () => exportWi
 document.getElementById("sourceSelect")?.addEventListener("change", () => {renderHzsStations();updateWorkspaceContext();renderActiveFilterChips();});
 document.getElementById("daySelect")?.addEventListener("change",()=>{if(document.getElementById("daySelect").value==="custom"&&!document.getElementById("filterFrom")?.value){const now=new Date(),from=new Date(now.getTime()-6*86400000),iso=d=>new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);document.getElementById("filterFrom").value=iso(from);document.getElementById("filterTo").value=iso(now);}toggleCustomDateFields();updateWorkspaceContext();renderActiveFilterChips();});
 document.getElementById("cityInput")?.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();loadAll();}});
+document.getElementById("cityRankPeriod")?.addEventListener("change",()=>renderSelectedCityRanking());
 
 // map resize on responsive changes
 let resizeTimer = null;
@@ -5595,3 +5619,4 @@ document.getElementById('reconciliationJobsTbody')?.addEventListener('click',asy
   const response=await fetch(`/api/admin/reconciliation/jobs/${encodeURIComponent(button.dataset.id)}/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:'{}'});
   if(response.ok)await loadReconciliationAdmin();
 });
+
