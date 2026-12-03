@@ -3403,6 +3403,24 @@ app.post("/api/admin/events/:id/manual", requireAdmin, safeRoute(async (req, res
     if (!current) return res.status(404).json({ ok: false, error: "event_not_found" });
 
     const mode = String(req.body?.statusMode || "").toLowerCase();
+    if (req.body?.statusOnly === true) {
+      // Only save a verified state, never infer an end time or re-save coordinates.
+      if (mode !== "closed") return res.status(400).json({ ok:false, error:"invalid_status_only_mode" });
+      const reason = "Ukončení potvrzeno v krajském zdroji; čas konce nedoložen";
+      const changed = await pool.query(`
+        UPDATE events SET is_closed=TRUE, status_text='ukončená',
+          status_source='manual', manual_status_override='completed',
+          manual_override_reason=$2, manual_override_created_at=NOW(),
+          duration_min=NULL, duration_seconds=NULL, duration_source=NULL, duration_is_estimate=FALSE
+        WHERE id=$1 AND source='stredocesky' AND source_kind='esp'
+          AND is_closed IS DISTINCT FROM TRUE AND end_time_iso IS NULL
+          AND manual_status_override IS NULL RETURNING id
+      `, [current.id,reason]);
+      if (!changed.rowCount) return res.status(409).json({ ok:false,error:"status_only_conflict" });
+      await insertAudit({userId:req.auth?.user?.id ?? null, username:req.auth?.user?.username ?? null,
+        action:"manual_esp_close_without_time", details:`event=${current.id}; ${reason}`, ip:getClientIp(req)});
+      return res.json({ ok:true,event:await getEventForManualEdit(current.id) });
+    }
     const isClosed = mode === "closed" ? true : mode === "open" ? false : !!current.is_closed;
     const statusText = mode === "open" ? "probíhá zásah" : mode === "closed" ? "ukončená" : (current.status_text || null);
 

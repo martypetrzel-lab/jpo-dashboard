@@ -3232,6 +3232,8 @@ async function openManualEventEditor(id) {
   const back = document.getElementById("manualEventModalBackdrop");
   const status = document.getElementById("manualEventStatus");
   const info = document.getElementById("manualEventInfo");
+  const closeOnly = document.getElementById("manualEventCloseOnlyBtn");
+  if (closeOnly) closeOnly.hidden = true;
 
   try {
     if (back) back.style.display = "flex";
@@ -3246,6 +3248,7 @@ async function openManualEventEditor(id) {
     if (!r.ok || !j.ok) throw new Error(j.detail || j.error || "manual event load failed");
 
     const ev = j.event;
+    if (closeOnly) closeOnly.hidden = !(ev.source === "stredocesky" && ev.source_kind === "esp" && !ev.is_closed && !ev.end_time_iso && !ev.manual_status_override);
 
     if (info) {
       info.innerHTML = `
@@ -3298,11 +3301,11 @@ function closeManualEventEditor() {
   __manualEventCurrentId = null;
 }
 
-async function saveManualEventEditor() {
+async function saveManualEventEditor(statusOnly = false) {
   if (!__manualEventCurrentId) return;
 
   const status = document.getElementById("manualEventStatus");
-  const btn = document.getElementById("manualEventSaveBtn");
+  const btn = document.getElementById(statusOnly ? "manualEventCloseOnlyBtn" : "manualEventSaveBtn");
   const old = btn?.textContent || "Uložit a přepočítat";
 
   try {
@@ -3329,7 +3332,7 @@ async function saveManualEventEditor() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify(payload)
+      body: JSON.stringify(statusOnly ? {statusOnly:true,statusMode:'closed'} : payload)
     });
     const j = await r.json();
 
@@ -3415,6 +3418,7 @@ function wireManualEventEditor() {
   document.getElementById("manualEventCloseBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); closeManualEventEditor(); });
   document.getElementById("manualEventCancelBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); closeManualEventEditor(); });
   document.getElementById("manualEventSaveBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); saveManualEventEditor(); });
+  document.getElementById("manualEventCloseOnlyBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); saveManualEventEditor(true); });
   document.getElementById("manualPickOnMapBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); startManualMapPick(); });
   document.getElementById("manualClearCoordsBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); clearManualCoordsInputs(); });
   document.getElementById("restoreAdminPanelBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); restoreManualModalAfterMapPick(); });
