@@ -875,6 +875,27 @@
             <div class="hint">RSS worker, GitHub Actions a příjem přes API. Pouze admin.</div>
           </div>
 
+          <div id="espDeviceStatus" class="espDeviceStatus" aria-live="polite">
+            <div class="espDeviceIdentity">
+              <span id="espOnlineState" class="espOnlineState isUnknown">ESP zatím bez telemetrie</span>
+              <strong>Heltec WiFi LoRa 32 V4</strong>
+              <small id="espFirmware">Firmware —</small>
+            </div>
+            <div class="espBatteryBlock">
+              <div class="espBatteryReadout">
+                <span id="espBatteryPercent">— %</span>
+                <small id="espBatteryVoltage">— V</small>
+              </div>
+              <div class="espBatteryShell" role="meter" aria-label="Baterie ESP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span id="espBatteryFill" class="espBatteryFill" style="width:0%"></span>
+              </div>
+            </div>
+            <div class="espDeviceTimes">
+              <span><b>Poslední spojení:</b> <span id="espLastSeen">—</span></span>
+              <span><b>Poslední RSS:</b> <span id="espLastRss">—</span></span>
+            </div>
+          </div>
+
           <div id="ingestDiagnosticsSummary" class="diagnosticsSummary">
             Načti diagnostiku příjmu dat.
           </div>
@@ -1176,7 +1197,7 @@ Události bez souřadnic</div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=central-duration-1"></script>
-  <script src="app.js?v=esp-status-only-1"></script>
+  <script src="app.js?v=esp-relay-battery-1"></script>
 
   
 </div>

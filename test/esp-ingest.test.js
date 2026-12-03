@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {once} from 'node:events';
 import {createTestDatabase} from '../test-support/database.js';
-import {pool,autoCloseStaleOpenEvents,listReconciliationCandidates,reconcileSourceObservation,recordReconciliationFailure,initDb} from '../db.js';
+import {pool,autoCloseStaleOpenEvents,listReconciliationCandidates,reconcileSourceObservation,recordReconciliationFailure,initDb,getEspDeviceStatus} from '../db.js';
 import {parseEspBatch} from '../esp-source.js';
 import {readRssConfig} from '../rss-worker.js';
 import {annotateEventTime} from '../time-model.js';
@@ -30,6 +30,17 @@ async function request(route,body,key=process.env.ESP_API_KEY,header='X-ESP-Key'
   return {status:r.status,data:await r.json()};
 }
 const send=items=>request('/api/ingest/esp',{source:'esp32_firewatch_v1',items});
+const rssXml=({id='910001',status='probíhá zásah',title='Požár nízké budovy - Kladno'}={})=>`<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Test</title><item>
+<guid>RSS_FEED_${id}</guid><title>${title}</title>
+<link>https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/${id}/</link>
+<description><![CDATA[stav: ${status}<br>Kladno<br>okres Kladno]]></description>
+<pubDate>${new Date().toUTCString()}</pubDate>
+</item></channel></rss>`;
+async function sendRss(xml,headers={}){
+  const r=await fetch(base+'/api/ingest/esp/rss',{method:'POST',headers:{'Content-Type':'application/rss+xml','X-ESP-Key':process.env.ESP_API_KEY,...headers},body:xml});
+  return {status:r.status,data:await r.json()};
+}
 
 test('redesigned public app serves its theme and retires Talk assets',async()=>{
   const page=await fetch(base+'/');
@@ -121,8 +132,31 @@ test('Prague and Pardubice still ingest via their existing key and remain reconc
   const rows=await listReconciliationCandidates({scope:'full'});assert.ok(rows.some(x=>x.source==='praha'));assert.ok(rows.some(x=>x.source==='pardubicky'));
 });
 test('fresh heartbeat records source availability; stale RSS cannot report fresh source health',async()=>{
-  assert.equal((await request('/api/ingest/esp/heartbeat',{lastRssAt:new Date().toISOString()})).status,200);
+  assert.equal((await request('/api/ingest/esp/heartbeat',{lastRssAt:new Date().toISOString(),firmware:'v1.5',batteryMv:3910,batteryPercent:66})).status,200);
+  const device=await getEspDeviceStatus();assert.equal(device.firmware,'v1.5');assert.equal(device.battery_mv,3910);assert.equal(device.battery_percent,66);
   assert.equal((await request('/api/ingest/esp/heartbeat',{lastRssAt:iso(first)})).status,400);
+});
+test('raw RSS relay parses on the server and records battery telemetry without device storage',async()=>{
+  const response=await sendRss(rssXml(),{'X-ESP-Firmware':'FireWatchCZ-OLED-v1.5','X-ESP-Battery-MV':'4050','X-ESP-Battery-Percent':'82'});
+  assert.equal(response.status,200);assert.equal(response.data.accepted,1);
+  const row=(await pool.query("SELECT * FROM events WHERE id='RSS_FEED_910001'")).rows[0];
+  assert.equal(row.source,'stredocesky');assert.equal(row.source_kind,'esp');assert.equal(row.is_closed,false);
+  const device=await getEspDeviceStatus();assert.equal(device.firmware,'FireWatchCZ-OLED-v1.5');assert.equal(device.battery_percent,82);assert.equal(device.last_item_count,1);
+  const admin=await fetch(base+'/api/admin/esp-status');assert.equal(admin.status,401);
+});
+test('repeated stateless closed RSS relay preserves the first closure time',async()=>{
+  const xml=rssXml({id:'910002',status:'ukončená'});
+  assert.equal((await sendRss(xml)).status,200);
+  const before=(await pool.query("SELECT esp_closed_observed_at FROM events WHERE id='RSS_FEED_910002'")).rows[0].esp_closed_observed_at;
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal((await sendRss(xml)).status,200);
+  const afterClose=(await pool.query("SELECT esp_closed_observed_at FROM events WHERE id='RSS_FEED_910002'")).rows[0].esp_closed_observed_at;
+  assert.equal(new Date(afterClose).toISOString(),new Date(before).toISOString());
+});
+test('raw RSS relay rejects missing key and malformed XML',async()=>{
+  const badKey=await fetch(base+'/api/ingest/esp/rss',{method:'POST',headers:{'Content-Type':'application/rss+xml','X-ESP-Key':'bad'},body:rssXml({id:'910003'})});
+  assert.equal(badKey.status,401);
+  assert.equal((await sendRss('<rss>')).status,400);
 });
 test('missing acknowledgement after commit is retried without duplicate or lost observations',async()=>{
   const original=pool.query;

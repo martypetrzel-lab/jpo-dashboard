@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
-import { createRssWorker, readRssConfig, shouldIngestRssItemForToday, testRssConnection } from "./rss-worker.js";
+import { createRssWorker, parseRssXml, readRssConfig, shouldIngestRssItemForToday, testRssConnection } from "./rss-worker.js";
 import { shouldIngestPrahaItem } from "./prague-atom.js";
 import { pardubickyAgeClass } from "./pardubicky-rss.js";
 
@@ -91,6 +91,8 @@ import {
   insertManualEvent,
   setSetting,
   getSetting,
+  upsertEspDeviceStatus,
+  getEspDeviceStatus,
   incPageVisit,
   getVisitStats,
   createUserPublic,
@@ -2890,14 +2892,79 @@ app.get('/api/ingest/esp/status', requireEspKey, safeRoute(async(req,res) => {
   const last = (await pool.query("SELECT created_at,accepted_count,error_text FROM ingest_log WHERE source='esp32_firewatch_v1' ORDER BY created_at DESC LIMIT 1")).rows[0] || null;
   res.json({ok:true,authority:centralFromEsp()?'esp':'rss',last_ingest:last});
 }));
+
+function espTelemetry(req, body = {}) {
+  const headerInt = (name) => {
+    const value = Number.parseInt(req.get(name) || "", 10);
+    return Number.isFinite(value) ? value : null;
+  };
+  return {
+    deviceId: req.get('X-ESP-Device') || body.deviceId || 'heltec-v4',
+    firmware: req.get('X-ESP-Firmware') || body.firmware || null,
+    batteryMv: headerInt('X-ESP-Battery-MV') ?? body.batteryMv ?? null,
+    batteryPercent: headerInt('X-ESP-Battery-Percent') ?? body.batteryPercent ?? null,
+    lastRssAt: body.lastRssAt || null,
+    lastFeedHash: req.get('X-ESP-Feed-Hash') || body.lastFeedHash || null
+  };
+}
+
 app.post('/api/ingest/esp/heartbeat', requireEspKey, safeRoute(async(req,res) => {
   const rssAt = Date.parse(req.body?.lastRssAt || '');
   if (!Number.isFinite(rssAt) || rssAt < Date.now()-90000 || rssAt > Date.now()+300000)
     return res.status(400).json({ok:false,error:'rss_not_fresh'});
   await insertIngestLog({source:'esp32_firewatch_v1',sourceKind:'esp',receivedCount:0,acceptedCount:0,
     ip:getClientIp(req),userAgent:req.get('user-agent') || null});
+  await upsertEspDeviceStatus(espTelemetry(req, req.body));
   res.json({ok:true,authority:centralFromEsp()?'esp':'rss'});
 }));
+
+app.post('/api/ingest/esp/rss', requireEspKey,
+  express.text({type:['application/rss+xml','application/xml','text/xml'],limit:'192kb'}),
+  safeRoute(async (req,res) => {
+    if (typeof req.body !== 'string' || !req.body.trim())
+      return res.status(400).json({ok:false,error:'empty_rss'});
+    let items;
+    try { items = parseRssXml(req.body, {maxItems:100}); }
+    catch { return res.status(400).json({ok:false,error:'invalid_rss'}); }
+    const nowIso = new Date().toISOString();
+    const feedHash = crypto.createHash('sha256').update(req.body).digest('hex');
+    const acknowledged = [];
+    let inserted=0, updated=0, unchanged=0;
+    for (const item of items) {
+      const analysis = analyzeStatusFromText({statusText:item.statusText,description:item.descriptionRaw,title:item.title});
+      const isClosed = analysis.isClosed === true;
+      const firstObservedOpen = analysis.isClosed === false;
+      const observation = {
+        id:item.id,title:item.title,link:item.link,descriptionRaw:item.descriptionRaw,statusText:item.statusText,
+        pubDate:item.pubDate,isClosed,firstObservedAt:nowIso,observedAt:nowIso,
+        firstObservedOpen,closedObservedAt:isClosed?nowIso:null,durationSeconds:null
+      };
+      const times = parseTimesFromDescription(item.descriptionRaw);
+      const major = analyzeMajorEvent(item,item.descriptionRaw);
+      const ev = {id:item.id,title:item.title,link:item.link,
+        pubDate:normalizeFeedTimestamp(item.pubDate),sourceUpdatedAt:normalizeFeedTimestamp(item.pubDate),
+        descriptionRaw:item.descriptionRaw,statusText:item.statusText,eventType:item.eventType || classifyType(item.title),
+        cityText:item.cityText || extractCityFromDescription(item.descriptionRaw) || extractCityFromTitle(item.title),
+        placeText:item.placeText || null,statusSource:analysis.source,isClosed,
+        startTimeIso:times.startIso,startTimeSource:times.startIso?'rss_description':null,
+        endTimeIso:times.endIso,endTimeSource:times.endIso?'rss_description':null,
+        source:'stredocesky',sourceKind:'esp',externalId:item.id,sourceUrl:item.link,
+        region:'Středočeský kraj',isJpoEvent:true,firstSeenWasOpen:firstObservedOpen,
+        firstSeenStatus:item.statusText,rawPayload:item,...major};
+      const result = await upsertEspEvent(ev, observation);
+      acknowledged.push(item.id);
+      if(result.unchanged) unchanged++;
+      else { if(result.inserted) inserted++; else updated++; }
+      if (!result.unchanged && geocodeJobsActive) geocodeJobs.enqueue(item.id);
+    }
+    await insertIngestLog({source:'esp32_firewatch_v1',sourceKind:'esp',receivedCount:items.length,
+      acceptedCount:acknowledged.length,newCount:inserted,updatedCount:updated,unchangedCount:unchanged,
+      ip:getClientIp(req),userAgent:req.get('user-agent') || null});
+    await upsertEspDeviceStatus({...espTelemetry(req),lastRssAt:nowIso,lastFeedHash:feedHash,lastItemCount:items.length});
+    res.json({ok:true,source:'esp32_firewatch_v1',accepted:acknowledged.length,inserted,updated,unchanged,feedHash});
+  })
+);
+
 app.post('/api/ingest/esp', requireEspKey, safeRoute(async (req,res) => {
   const items = parseEspBatch(req.body);
   const acknowledged = [];
@@ -2927,6 +2994,13 @@ app.post('/api/ingest/esp', requireEspKey, safeRoute(async (req,res) => {
     acceptedCount:acknowledged.length,newCount:inserted,updatedCount:updated,unchangedCount:unchanged,
     ip:getClientIp(req),userAgent:req.get('user-agent') || null});
   res.json({ok:true,source:'esp32_firewatch_v1',acknowledged,accepted:acknowledged.length,inserted,updated,unchanged});
+}));
+
+app.get('/api/admin/esp-status', requireAdmin, safeRoute(async (_req,res) => {
+  const device = await getEspDeviceStatus();
+  if (!device) return res.json({ok:true,device:null,online:false,ageSeconds:null});
+  const ageSeconds = Math.max(0, Math.floor((Date.now()-new Date(device.last_seen_at).getTime())/1000));
+  res.json({ok:true,device,online:Number.isFinite(ageSeconds) && ageSeconds <= 120,ageSeconds});
 }));
 
 app.post("/api/ingest", requireKey, handleIngest);

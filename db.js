@@ -121,6 +121,20 @@ export async function initDb() {
     );
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS esp_device_status (
+      device_id TEXT PRIMARY KEY,
+      firmware TEXT,
+      battery_mv INTEGER,
+      battery_percent INTEGER,
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_rss_at TIMESTAMPTZ,
+      last_feed_hash TEXT,
+      last_item_count INTEGER,
+      last_error TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS page_visits_daily (
       day DATE NOT NULL,
       mode TEXT NOT NULL,
@@ -400,6 +414,55 @@ export async function setSetting(key, value) {
     `,
     [key, value == null ? null : String(value)]
   );
+}
+
+export async function upsertEspDeviceStatus({
+  deviceId = "heltec-v4",
+  firmware = null,
+  batteryMv = null,
+  batteryPercent = null,
+  lastRssAt = null,
+  lastFeedHash = null,
+  lastItemCount = null,
+  lastError = null
+} = {}) {
+  const cleanId = String(deviceId || "heltec-v4").trim().slice(0, 80) || "heltec-v4";
+  const cleanFirmware = firmware == null ? null : String(firmware).trim().slice(0, 80);
+  const mv = Number.isInteger(Number(batteryMv)) && Number(batteryMv) >= 2500 && Number(batteryMv) <= 5000
+    ? Number(batteryMv) : null;
+  const percent = Number.isInteger(Number(batteryPercent)) && Number(batteryPercent) >= 0 && Number(batteryPercent) <= 100
+    ? Number(batteryPercent) : null;
+  const rssDate = lastRssAt && Number.isFinite(Date.parse(lastRssAt)) ? new Date(lastRssAt).toISOString() : null;
+  const count = Number.isInteger(Number(lastItemCount)) && Number(lastItemCount) >= 0 && Number(lastItemCount) <= 500
+    ? Number(lastItemCount) : null;
+  const hash = lastFeedHash == null ? null : String(lastFeedHash).trim().slice(0, 128);
+  const error = lastError == null ? null : String(lastError).trim().slice(0, 300);
+  const result = await pool.query(`
+    INSERT INTO esp_device_status
+      (device_id,firmware,battery_mv,battery_percent,last_seen_at,last_rss_at,last_feed_hash,last_item_count,last_error,updated_at)
+    VALUES($1,$2,$3,$4,NOW(),$5,$6,$7,$8,NOW())
+    ON CONFLICT(device_id) DO UPDATE SET
+      firmware=COALESCE(EXCLUDED.firmware,esp_device_status.firmware),
+      battery_mv=COALESCE(EXCLUDED.battery_mv,esp_device_status.battery_mv),
+      battery_percent=COALESCE(EXCLUDED.battery_percent,esp_device_status.battery_percent),
+      last_seen_at=NOW(),
+      last_rss_at=COALESCE(EXCLUDED.last_rss_at,esp_device_status.last_rss_at),
+      last_feed_hash=COALESCE(EXCLUDED.last_feed_hash,esp_device_status.last_feed_hash),
+      last_item_count=COALESCE(EXCLUDED.last_item_count,esp_device_status.last_item_count),
+      last_error=EXCLUDED.last_error,
+      updated_at=NOW()
+    RETURNING *
+  `, [cleanId, cleanFirmware || null, mv, percent, rssDate, hash || null, count, error || null]);
+  return result.rows[0] || null;
+}
+
+export async function getEspDeviceStatus(deviceId = "heltec-v4") {
+  const result = await pool.query(`
+    SELECT device_id,firmware,battery_mv,battery_percent,last_seen_at,last_rss_at,
+      last_feed_hash,last_item_count,last_error,updated_at
+    FROM esp_device_status WHERE device_id=$1 LIMIT 1
+  `, [String(deviceId || "heltec-v4").slice(0, 80)]);
+  return result.rows[0] || null;
 }
 
 // ---------------- AUTH: users / sessions / audit ----------------

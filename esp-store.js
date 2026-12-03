@@ -21,7 +21,10 @@ export async function upsertEspEvent(event, observation) {
     // even a later accidental reset of the device's local filesystem.
     const first = prev.esp_first_observed_at || observation.firstObservedAt;
     const firstOpen = prev.esp_first_observed_open ?? observation.firstObservedOpen;
-    const closed = observation.isClosed ? observation.closedObservedAt : null;
+    // Stateless relay retries must not move the original closure time forward.
+    const closed = observation.isClosed
+      ? (prev.esp_closed_observed_at || observation.closedObservedAt)
+      : null;
     const seconds = firstOpen && closed && Date.parse(closed) >= Date.parse(first)
       ? Math.floor((Date.parse(closed)-Date.parse(first))/1000) : null;
     await upsertEvent({...event,durationMin:null,durationSource:null,durationIsEstimate:false}, client);

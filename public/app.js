@@ -4024,6 +4024,37 @@ function formatDiagTime(value) {
   catch { return String(value); }
 }
 
+function renderEspDeviceStatus(payload) {
+  const device = payload?.device || null;
+  const online = !!payload?.online;
+  const state = document.getElementById("espOnlineState");
+  const percentEl = document.getElementById("espBatteryPercent");
+  const voltageEl = document.getElementById("espBatteryVoltage");
+  const fill = document.getElementById("espBatteryFill");
+  const shell = fill?.closest?.(".espBatteryShell");
+  const percent = device?.battery_percent == null ? Number.NaN : Number(device.battery_percent);
+  const batteryPercent = Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : null;
+
+  if (state) {
+    state.textContent = !device ? "ESP zatím bez telemetrie" : online ? "ESP online" : "ESP offline";
+    state.className = `espOnlineState ${!device ? "isUnknown" : online ? "isOnline" : "isOffline"}`;
+  }
+  if (percentEl) percentEl.textContent = batteryPercent == null ? "— %" : `${batteryPercent} %`;
+  if (voltageEl) voltageEl.textContent = device?.battery_mv != null && Number.isFinite(Number(device.battery_mv))
+    ? `${(Number(device.battery_mv) / 1000).toFixed(2)} V` : "— V";
+  if (fill) {
+    fill.style.width = `${batteryPercent ?? 0}%`;
+    fill.classList.toggle("isLow", batteryPercent != null && batteryPercent <= 20);
+  }
+  if (shell) shell.setAttribute("aria-valuenow", String(batteryPercent ?? 0));
+  const firmware = document.getElementById("espFirmware");
+  if (firmware) firmware.textContent = `Firmware ${device?.firmware || "—"}`;
+  const seen = document.getElementById("espLastSeen");
+  if (seen) seen.textContent = formatDiagTime(device?.last_seen_at);
+  const rss = document.getElementById("espLastRss");
+  if (rss) rss.textContent = formatDiagTime(device?.last_rss_at);
+}
+
 async function loadIngestDiagnostics() {
   const summary = document.getElementById("ingestDiagnosticsSummary");
   const log = document.getElementById("ingestDiagnosticsLog");
@@ -4031,9 +4062,14 @@ async function loadIngestDiagnostics() {
   try {
     if (summary) summary.textContent = "Načítám diagnostiku…";
 
-    const r = await fetch("/api/admin/ingest-diagnostics?limit=20", { credentials: "include", cache: "no-store" });
+    const [r, espResponse] = await Promise.all([
+      fetch("/api/admin/ingest-diagnostics?limit=20", { credentials: "include", cache: "no-store" }),
+      fetch("/api/admin/esp-status", { credentials: "include", cache: "no-store" })
+    ]);
     const j = await r.json();
     if (!r.ok || !j.ok) throw new Error(j.detail || j.error || "diagnostics failed");
+    const espPayload = await espResponse.json().catch(() => ({ok:false}));
+    if (espResponse.ok && espPayload.ok) renderEspDeviceStatus(espPayload);
 
     const latestEvent = j.latestEvent;
     const latestIngestAt = j.latestIngestAt;
