@@ -3368,6 +3368,13 @@ function wireManualEventEditorDelegated() {
       return;
     }
 
+    if (target.closest?.("#manualEventCloseOnlyBtn")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      saveManualEventEditor(true);
+      return;
+    }
+
     if (target.closest?.("#manualEventSaveBtn")) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -3418,7 +3425,6 @@ function wireManualEventEditor() {
   document.getElementById("manualEventCloseBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); closeManualEventEditor(); });
   document.getElementById("manualEventCancelBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); closeManualEventEditor(); });
   document.getElementById("manualEventSaveBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); saveManualEventEditor(); });
-  document.getElementById("manualEventCloseOnlyBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); saveManualEventEditor(true); });
   document.getElementById("manualPickOnMapBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); startManualMapPick(); });
   document.getElementById("manualClearCoordsBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); clearManualCoordsInputs(); });
   document.getElementById("restoreAdminPanelBtn")?.addEventListener("click", (ev) => { ev.preventDefault(); restoreManualModalAfterMapPick(); });
