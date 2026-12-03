@@ -484,3 +484,33 @@ test('legacy explicit manual status/start is preserved as manual rather than dem
  const first=event('time-old-proven-manual');await ingest([first]);await pool.query("UPDATE events SET start_time_iso='2026-09-17T14:30:00Z',start_time_source=NULL,status_source='manual',geo_source='manual_event_edit' WHERE id=$1",[first.id]);await ingest([first]);const row=await getEventMeta(first.id);assert.equal(row.start_time_iso,'2026-09-17T14:30:00Z');assert.equal(row.start_time_source,'manual');
 });
 
+
+
+test("administrator can close a verified ESP event without inventing time or rewriting location", async () => {
+  const {createUser,createSession}=await import('../db.js');
+  const admin=await createUser({username:'esp.status.admin',passwordHash:'unused-test-hash',role:'admin'});
+  const token=crypto.randomUUID();
+  await createSession({userId:admin.id,tokenSha256:crypto.createHash('sha256').update(token).digest('hex'),
+    expiresAt:new Date(Date.now()+3600000).toISOString(),ip:'127.0.0.1'});
+  const cookie='FWSESS='+token;
+  await pool.query(`INSERT INTO events(id,title,link,source,source_kind,pub_date,is_closed,lat,lon,geo_source,geo_verified,source_status)
+    VALUES('status-only-fixture','Status only','https://example.test/one','stredocesky','esp',$1,FALSE,50.123456,14.654321,'manual',TRUE,'nová')`,[new Date().toISOString()]);
+  const path='/api/admin/events/status-only-fixture/manual';
+  const payload={statusOnly:true,statusMode:'closed',clearCoords:true,lat:0,lon:0};
+  try {
+    assert.equal((await jsonRequest(path,payload)).status,401);
+    const saved=await jsonRequest(path,payload,cookie);
+    assert.equal(saved.status,200);
+    const {rows:[row]}=await pool.query("SELECT * FROM events WHERE id='status-only-fixture'");
+    assert.equal(row.is_closed,true);
+    assert.equal(row.manual_status_override,'completed');
+    assert.equal(row.source_status,'nová');
+    assert.equal(row.end_time_iso,null);
+    assert.equal(row.duration_seconds,null);
+    assert.equal(Number(row.lat),50.123456);
+    assert.equal(Number(row.lon),14.654321);
+    assert.equal(row.geo_verified,true);
+    assert.equal(row.geo_source,'manual');
+    assert.equal((await jsonRequest(path,payload,cookie)).status,409);
+  } finally { await pool.query("DELETE FROM events WHERE id='status-only-fixture'"); }
+});
