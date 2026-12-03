@@ -22,6 +22,7 @@
 
   <link rel="stylesheet" href="interface.css" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
+  <link rel="stylesheet" href="responsive.css?v=1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -1043,7 +1044,8 @@
             <button id="reconciliationRefreshBtn" class="btn" type="button">Obnovit stav</button>
           </div>
           <p id="reconciliationStatus" class="hint" aria-live="polite"></p>
-          <div class="tableWrap"><table><thead><tr><th>Zdroj / rozsah</th><th>Stav</th><th>Průběh</th><th>Změněno</th><th>Beze změny</th><th>Chyby / nenalezeno</th><th>Akce</th></tr></thead><tbody id="reconciliationJobsTbody"></tbody></table></div>
+          <p class="hint mobileTableHint">Tabulku můžeš posunout do strany.</p>
+          <div class="tableWrap" role="region" aria-label="Úlohy synchronizace" tabindex="0"><table><thead><tr><th>Zdroj / rozsah</th><th>Stav</th><th>Průběh</th><th>Změněno</th><th>Beze změny</th><th>Chyby / nenalezeno</th><th>Akce</th></tr></thead><tbody id="reconciliationJobsTbody"></tbody></table></div>
           <details><summary>Poslední změny stavů</summary><div id="reconciliationTransitions" class="hint"></div></details>
         </section>
 
