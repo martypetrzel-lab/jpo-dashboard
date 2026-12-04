@@ -41,6 +41,7 @@ DECLARE
   previous_version INTEGER := 0;
   previous_registered TIMESTAMPTZ;
   previous_closed TIMESTAMPTZ;
+  reopened BOOLEAN := FALSE;
   observed TIMESTAMPTZ := NOW();
   ending TIMESTAMPTZ;
 BEGIN
@@ -60,6 +61,11 @@ BEGIN
     previous_version := OLD.observation_model_version;
     previous_registered := OLD.registered_at;
     previous_closed := OLD.closed_observed_at;
+    -- Keep the first closure for audit, but never reuse it as the final
+    -- duration if the source moved back to an active state. The OLD active
+    -- check also covers rows reopened before this rule was installed.
+    reopened := NEW.source='stredocesky' AND (OLD.observation_reason IS NOT DISTINCT FROM 'reopened'
+      OR (previous_closed IS NOT NULL AND (NOT NEW.is_closed OR NOT OLD.is_closed)));
   END IF;
   IF previous_version=1 THEN
     NEW.registered_at := OLD.registered_at;
@@ -105,10 +111,10 @@ BEGIN
   IF NEW.closed_observed_at IS NULL AND ending>=NEW.registered_at AND ending<=NOW()+INTERVAL '5 seconds' THEN
     NEW.closed_observed_at := ending;
   END IF;
-  NEW.duration_seconds := CASE WHEN NEW.registration_was_open IS TRUE AND NEW.closed_observed_at>=NEW.registered_at
+  NEW.duration_seconds := CASE WHEN NOT reopened AND NEW.registration_was_open IS TRUE AND NEW.closed_observed_at>=NEW.registered_at
     THEN FLOOR(EXTRACT(EPOCH FROM NEW.closed_observed_at-NEW.registered_at))::bigint ELSE NULL END;
   NEW.observation_model_version := 1;
-  NEW.observation_reason := CASE WHEN NEW.registration_was_open IS FALSE THEN 'first_seen_closed'
+  NEW.observation_reason := CASE WHEN reopened THEN 'reopened' WHEN NEW.registration_was_open IS FALSE THEN 'first_seen_closed'
     WHEN NEW.registered_at IS NULL OR NEW.registration_was_open IS NULL THEN 'missing_initial_state'
     WHEN NEW.closed_observed_at IS NOT NULL THEN 'measured'
     WHEN NEW.is_closed THEN 'missing_closed_observation' ELSE 'live' END;

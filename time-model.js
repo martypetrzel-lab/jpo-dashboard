@@ -1,4 +1,4 @@
-import {registrationSeconds} from './observation-model.js';
+import {hasInterruptedObservation,registrationSeconds} from './observation-model.js';
 // RSS and RSS2JSON pubDate represent a source timestamp, never an implicit Prague wall time.
 export function normalizeFeedTimestamp(value) {
   const raw=String(value || '').trim();if(!raw)return null;
@@ -84,7 +84,10 @@ export function annotateEventTime(event={},now=Date.now()) {
     start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
   if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
     const seconds=registrationSeconds(event,now);
-    return {...event,duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),
+    const interrupted=hasInterruptedObservation(event);
+    return {...event,closed_observed_at:interrupted?null:event.closed_observed_at,
+      observation_reason:interrupted?'reopened':event.observation_reason,
+      duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),
       duration_source:seconds==null?null:'registered_to_closed_observation',duration_is_estimate:seconds!=null,
       start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
   }

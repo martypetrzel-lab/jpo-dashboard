@@ -67,7 +67,7 @@ test('backfill preserves old values, calculates seconds, saves audit and is idem
   assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM observation_backfill_audit')).rows[0].n,7);
 });
 test('future server events including unknown nonclosed states start once and close once, with a durable journal',async()=>{
-  await pool.query("INSERT INTO events(id,title,link,source_kind,is_closed) VALUES('runtime:live','Live','https://example.test','rss',false)");
+  await pool.query("INSERT INTO events(id,title,link,source,source_kind,is_closed) VALUES('runtime:live','Live','https://example.test','stredocesky','rss',false)");
   let e=await row('runtime:live');assert.equal(e.registration_was_open,true);assert.equal(e.observation_model_version,1);
   const registered=e.registered_at;
   assert.equal(registrationSeconds(e,Date.parse(registered)+95000),95);
@@ -81,7 +81,32 @@ test('future server events including unknown nonclosed states start once and clo
   const history=(await pool.query("SELECT kind FROM event_observation_history WHERE event_id='runtime:live'")).rows;
   assert.deepEqual(history.map(x=>x.kind).sort(),['closure','registration']);
   await pool.query("UPDATE events SET is_closed=false WHERE id='runtime:live'");
-  assert.equal(registrationSeconds(await row('runtime:live'),Date.now()+3600000),Number(e.duration_seconds));
+  const reopened=await row('runtime:live');
+  assert.equal(reopened.observation_reason,'reopened');
+  assert.equal(registrationSeconds(reopened,Date.now()+3600000),null);
+  assert.equal(reopened.duration_seconds,null);
+  assert.equal(new Date(reopened.closed_observed_at).toISOString(),new Date(closed).toISOString());
+  await pool.query("UPDATE events SET is_closed=true WHERE id='runtime:live'");
+  assert.equal(annotateEventTime(await row('runtime:live')).duration_seconds,null);
+  assert.equal(annotateEventTime(await row('runtime:live')).closed_observed_at,null);
+});
+test('legacy reopened rows hide the old closure and duration in API, CSV and browser',async()=>{
+  await seed('runtime:legacy-reopened',{is_closed:false,normalized_status:'active'});
+  await pool.query(`UPDATE events SET registered_at=$1,registration_was_open=true,
+    closed_observed_at=$2,duration_seconds=327,observation_model_version=1,observation_reason='measured'
+    WHERE id='runtime:legacy-reopened'`,[ts(),ts(327000)]);
+  const e=await row('runtime:legacy-reopened');
+  assert.equal(globalThis.FireWatchData.durationText(e),'—');
+  assert.match(globalThis.FireWatchData.durationInfo(e).tooltip,/znovu otevřen/);
+  const event=(await fetch(base+'/api/events/'+e.id+'/detail').then(r=>r.json())).event;
+  assert.equal(event.is_closed,false);
+  assert.equal(event.closed_observed_at,null);
+  assert.equal(event.duration_seconds,null);
+  assert.equal(event.observation_reason,'reopened');
+  const csv=await fetch(base+'/api/export.csv?day=all&limit=100').then(r=>r.text());
+  assert.ok(!csv.includes('00:05:27'));
+  await pool.query("UPDATE events SET is_closed=true WHERE id='runtime:legacy-reopened'");
+  assert.equal((await row(e.id)).observation_reason,'reopened');
 });
 test('first observed closed is not a fabricated zero duration',async()=>{
   await pool.query("INSERT INTO events(id,title,link,source_kind,is_closed) VALUES('runtime:closed','Closed','https://example.test','rss',true)");
@@ -96,6 +121,29 @@ test('ESP endpoint retains original device times with the new database capture e
   assert.equal(response.status,200);assert.deepEqual((await response.json()).acknowledged,[e.id]);
   const stored=await row(e.id);assert.equal(Number(stored.duration_seconds),153);assert.equal(new Date(stored.registered_at).toISOString(),new Date(e.firstObservedAt).toISOString());
   const detail=await fetch(base+'/api/events/'+e.id+'/detail').then(r=>r.json());assert.equal(detail.event.duration_seconds,153);assert.equal(detail.event.duration_source,'registered_to_closed_observation');
+});
+test('ESP RSS relay keeps reopen and final closure separate from the first observed closure',async()=>{
+  const id='RSS_FEED_990002';
+  const relay=async(status)=>{
+    const xml=`<rss version="2.0"><channel><item><title>technická pomoc - Slaný</title><link>https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/990002/</link><guid>${id}</guid><pubDate>${new Date().toUTCString()}</pubDate><description>stav: ${status}&lt;br&gt;Slaný</description></item></channel></rss>`;
+    const res=await fetch(base+'/api/ingest/esp/rss',{method:'POST',
+      headers:{'Content-Type':'application/rss+xml','X-ESP-Key':process.env.ESP_API_KEY},body:xml});
+    assert.equal(res.status,200);
+    assert.equal((await res.json()).accepted,1);
+  };
+  await relay('nová');
+  await relay('ukončená');
+  const firstClose=(await row(id)).closed_observed_at;
+  assert.ok(firstClose);
+  await relay('neupřesněno');
+  assert.equal((await row(id)).is_closed,false);
+  assert.equal((await row(id)).observation_reason,'reopened');
+  await relay('ukončená');
+  const closed=await row(id);
+  assert.equal(closed.is_closed,true);
+  assert.equal(closed.observation_reason,'reopened');
+  assert.equal(closed.duration_seconds,null);
+  assert.equal(new Date(closed.closed_observed_at).toISOString(),new Date(firstClose).toISOString());
 });
 test('reinstalling capture schema preserves clocks and activation',async()=>{
   const old=await row('history:esp');await ensureObservationSchema(pool);assert.equal((await pool.query('SELECT enabled FROM observation_model_control')).rows[0].enabled,true);
