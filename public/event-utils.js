@@ -30,7 +30,7 @@
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
     if(event?.closure_inferred)return null;
     if(Number(event?.observation_model_version)!==1 || event.duration_source==='manual' || event.manual_status_override || event.source_kind==='manual')return null;
-    if(event.registration_was_open!==true)return null;
+    if(event.registration_was_open!==true || event.observation_reason==='reopened' || (!event.is_closed && event.closed_observed_at!=null))return null;
     const first=Date.parse(event.registered_at||'');
     const end=event.closed_observed_at?Date.parse(event.closed_observed_at):(event.is_closed?NaN:now);
     const seconds=Math.floor((end-first)/1000);
@@ -87,7 +87,9 @@
     if(firstMinute)minutes=0;
     const estimate=(minutes!=null)&&(event?.duration_is_estimate===true||event?.duration_is_estimate==='true');
     if(Number(event?.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
-      const tooltip=minutes==null ? 'Délku nelze doložit: chybí první neukončená registrace nebo zaznamenané ukončení.'
+      const interrupted=event.observation_reason==='reopened' || (!event.is_closed && event.closed_observed_at!=null);
+      const tooltip=interrupted ? 'Zásah byl znovu otevřen. Celkovou délku nelze spolehlivě určit.'
+        : minutes==null ? 'Délku nelze doložit: chybí první neukončená registrace nebo zaznamenané ukončení.'
         : 'Výpočet od první registrace do prvního zjištěného ukončení, u aktivní události do současnosti. Zdroj může mít zpoždění.';
       return {minutes,estimate:minutes!=null,tooltip};
     }

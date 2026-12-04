@@ -25,12 +25,17 @@ export function historicalObservation(row, now = Date.now()) {
   const closed= endings.map(iso).filter(x=>x && ms(x)>=ms(first.at) && ms(x)<=now).sort()[0] || null;
   return {registeredAt:first.at,firstOpen:true,closedAt:closed,
     seconds:closed?Math.floor((ms(closed)-ms(first.at))/1000):null,observer:first.observer,
-    reason:closed?'measured':row.is_closed?'missing_closed_observation':'live'};
+    reason:closed?(row.is_closed?'measured':'reopened'):row.is_closed?'missing_closed_observation':'live'};
+}
+
+// A first closure is historical evidence, not the end of a reopened incident.
+export function hasInterruptedObservation(row) {
+  return row.observation_reason==='reopened' || (!row.is_closed && row.closed_observed_at!=null);
 }
 
 export function registrationSeconds(row, now = Date.now()) {
   if(row.source && row.source !== 'stredocesky')return null;
-  if(row.closure_inferred)return null;
+  if(row.closure_inferred || hasInterruptedObservation(row))return null;
   if (Number(row.observation_model_version)!==1 || row.registration_was_open!==true || !Number.isFinite(ms(row.registered_at))) return null;
   if (row.closed_observed_at) {
     const seconds=Math.floor((ms(row.closed_observed_at)-ms(row.registered_at))/1000);
