@@ -1,4 +1,5 @@
 import {ensureObservationSchema,backfillObservations} from './observation-store.js';
+import { ensureVerifiedAlarmSchema } from "./alarm-only.js";
 import { centralFromEsp } from './esp-source.js';
 import {canImprove} from './geocoding.js';
 import { normalizeReportFilters, buildReportWhere } from "./report-query.js";
@@ -385,6 +386,7 @@ export async function initDb() {
     `UPDATE events SET duration_min = NULL WHERE duration_min IS NOT NULL AND duration_min > $1`,
     [MAX_DURATION_MINUTES]
   );
+  await ensureVerifiedAlarmSchema(pool);
   await ensureObservationSchema(pool);
   if(process.env.OBSERVATION_MODEL_ENABLED==='1') {
     const summary=await backfillObservations(pool,{apply:process.env.OBSERVATION_BACKFILL_APPLY==='1'});
