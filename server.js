@@ -1,3 +1,4 @@
+import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
 import { upsertEspEvent } from './esp-store.js';
@@ -3461,6 +3462,24 @@ app.get("/api/admin/events/search", requireAdmin, safeRoute(async (req, res) => 
 }));
 
 // ---------------- MANUAL EVENT EDIT ----------------
+// Editorial alarm classification is independent of observed status and clocks.
+app.post("/api/admin/events/:id/alarm", requireAdmin, safeRoute(async (req, res) => {
+  const patch = parseAlarmOnly(req.body);
+  if (!patch) return res.status(400).json({ ok: false, error: "invalid_alarm_update" });
+
+  const event = await markVerifiedAlarm(pool, req.params.id, patch);
+  if (!event) return res.status(409).json({ ok: false, error: "alarm_update_not_applicable" });
+
+  await insertAudit({
+    userId: req.auth?.user?.id ?? null,
+    username: req.auth?.user?.username ?? null,
+    action: "manual_event_alarm_update",
+    details: `event=${req.params.id}; level=${patch.level}; source=${patch.reason}`,
+    ip: getClientIp(req)
+  });
+  return res.json({ ok: true, event });
+}));
+
 app.get("/api/admin/events/:id/manual", requireAdmin, safeRoute(async (req, res) => {
   try {
     const row = await getEventForManualEdit(req.params.id);
