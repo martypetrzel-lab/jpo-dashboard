@@ -1,3 +1,4 @@
+import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
@@ -4237,6 +4238,15 @@ const staleCloseTimer = setInterval(runStaleAutoClose, STALE_CLOSE_INTERVAL_MS);
 // archived analytical reports automation
 await runArchivedReportsAutomation("startup");
 const reportsTimer = setInterval(() => runArchivedReportsAutomation("interval"), 6 * 60 * 60 * 1000);
+const facebookToken=process.env.FIREWATCH_FACEBOOK_PAGE_TOKEN?.trim();
+const facebookDaily=facebookToken ? makeFacebookDaily({
+  token:facebookToken,pool,
+  log:line=>console.info('[facebook-daily]',line)
+}) : null;
+const facebookTimer=facebookDaily ? setInterval(()=>void facebookDaily.run(),15000) : null;
+console.info('[facebook-daily]', facebookDaily?'configured':'waiting_for_token');
+if(facebookDaily)void facebookDaily.run();
+
 
 const server = http.createServer(app);
 server.on("upgrade", (_req, socket) => { socket.end("HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n"); });
@@ -4295,6 +4305,7 @@ async function shutdown(signal) {
   clearInterval(staleCloseTimer);
   clearInterval(activityInferenceTimer);
   clearInterval(reportsTimer);
+  if(facebookTimer)clearInterval(facebookTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   await new Promise((resolve) => server.close(resolve));
