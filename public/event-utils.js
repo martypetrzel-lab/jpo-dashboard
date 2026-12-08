@@ -23,6 +23,7 @@
   }
   function mapLocationKind(event) {
     if(!hasCoords(event))return 'missing';
+    if(event.geo_source==='cuzk_ruian_reference'&&['municipality','district'].includes(event.geo_precision))return 'approximate';
     const words=[event.title,event.subtype,event.event_type].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
     if(/transport pacienta|prevoz pacienta|pomoc pacientovi|pokus o sebevrazd|sebevrazd/.test(words))return 'withheld';
     return event.geo_precision==='exact'||(event.geo_precision==='manual'&&event.geo_verified===true)?'exact':'approximate';
