@@ -83,6 +83,41 @@ export function collectEditorialLinks(html,event) {
   }
   return [...links];
 }
+const levelLabels=Object.freeze({1:'I. stupeň',2:'II. stupeň',3:'III. stupeň',4:'zvláštní stupeň'});
+const namedLevel=Object.freeze({i:1,prvni:1,ii:2,druhy:2,iii:3,treti:3,iv:4,zvlastni:4});
+function explicitAlarmDowngrade(paragraphs, peak) {
+  if(![2,3,4].includes(peak))return null;
+  const marker=/^(?:poplachovy stupen|stupen pozarniho poplachu) byl (?:postupne )?snizen na /;
+  const target=/^(iii|ii|iv|i|prvni|druhy|treti|zvlastni)(?=\.|\s|$)\.?/;
+  const follow=/^ a (?:pote|nasledne)(?: pred pul (?:jednou|druhou|treti|ctvrtou|patou|sestou|sedmou|osmou|devatou|desatou|jedenactou|dvanactou)(?: hodinou)?(?: v noci| odpoledne| rano| vecer)?| v (?:[01]?\d|2[0-3]):[0-5]\d)? na /;
+  const matches=paragraphs.map((text,index)=>({text,index})).filter(({text})=>marker.test(text));
+  if(matches.length!==1)return null;
+  const {text,index}=matches[0];
+  const rest=text.replace(marker,'');
+  const first=rest.match(target);
+  if(!first)return null;
+  const levels=[namedLevel[first[1]]];
+  let tail=rest.slice(first[0].length);
+  if(follow.test(tail)){
+    tail=tail.replace(follow,'');
+    const second=tail.match(target);
+    if(!second)return null;
+    levels.push(namedLevel[second[1]]);
+    tail=tail.slice(second[0].length);
+  }
+  // An unrecognized continuation or later change is not safe to report automatically.
+  if(/^\s*(?:a|na|ale|nebo|nasledne|pote|pak)\b/.test(tail)
+    || levels.some((level,i)=>level>=(i?levels[i-1]:peak))
+    || paragraphs.slice(index).some((value,i)=>/\b(?:zvys\w*|znovu vyhlas\w*)\b.{0,60}\b(?:poplachov\w* stup\w*|stup\w* pozarniho poplachu)\b|\b(?:poplachov\w* stup\w*|stup\w* pozarniho poplachu)\b.{0,60}\b(?:zvysen\w*|opet vyhlas\w*)\b/.test(i?value:tail)))return null;
+  return {level:levels.at(-1),steps:levels};
+}
+
+function alarmUpdateText(alarm){
+  return alarm.steps.length>1
+    ? 'HZS potvrdil snížení poplachu nejprve na '+levelLabels[alarm.steps[0]]+' a potom na '+levelLabels[alarm.level]+'.'
+    : 'HZS potvrdil snížení poplachu na '+levelLabels[alarm.level]+'.';
+}
+
 export function draftFromArticle(event,url,html) {
   if(!officialUrl(url))return null;
   const root=parse(html),heading=root.querySelector('main h1'), body=root.querySelector('#article-chapter-content');
@@ -98,12 +133,15 @@ export function draftFromArticle(event,url,html) {
   const extinguished=paragraphs.some(p=>/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru)\b/.test(p));
   const when=sourceDay(lead).split('-').reverse().map(Number).join('. ');
   const intro=event.event_type==='fire' ? 'Hasiči '+when+' zasahovali u požáru v obci '+clean(event.city_text)+'.' : 'HZS potvrdil zásah ze dne '+when+' v obci '+clean(event.city_text)+'.';
+  const alarm=explicitAlarmDowngrade(paragraphs,Number(event.verified_alarm_level));
   const text=[intro,
     roof?'Podle HZS se propadla střecha objektu.':'',
     located?(localizedAt?'HZS potvrdil lokalizaci požáru v '+localizedAt+'.':'HZS potvrdil lokalizaci požáru.')+(!extinguished?' Lokalizace neznamená ukončení zásahu.':''):'',
-    extinguished?'HZS oznámil likvidaci požáru.':''].filter(Boolean).join(' ');
+    extinguished?'HZS oznámil likvidaci požáru.':'',
+    alarm?alarmUpdateText(alarm):''].filter(Boolean).join(' ');
   const image=officialPhotoUrl(heading.parentNode?.parentNode?.querySelector('figure img[src]')?.getAttribute('src'));
   return {title,text,url:officialUrl(url),label:'HZS Středočeského kraje',headline:clean(heading.text).slice(0,220),
+    ...(alarm?{alarm}:{}),
     ...(image?{media:{mode:'link',source:officialUrl(url),credit:'HZS Středočeského kraje',image}}:{})};
 }
 
@@ -213,9 +251,13 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
       const rows=(await db.query('SELECT '+fields+' FROM events WHERE '+eligible+' AND id=$1',[id])).rows;
       const event=rows[0];if(!event)return null;
       const extra=getExtra(event).catch(()=>null);
-      const html=await getListing();
+      const publishedRow=(await db.query('SELECT published FROM dispatch_editorial WHERE event_id=$1',[id])).rows[0];
+      const prior=officialUrl((publishedRow?.published||[]).find(entry=>officialUrl(entry.url))?.url);
+      const html=await getListing().catch(error=>{if(prior)return '';throw error;});
+      const sources=new Set(prior?[prior]:[]);
+      for(const url of collectEditorialLinks(html,event))sources.add(url);
       const matches=[];
-      for(const url of collectEditorialLinks(html,event)){
+      for(const url of [...sources].slice(0,4)){
         const draft=draftFromArticle(event,url,await download(url,fetcher));
         if(draft)matches.push(draft);
       }
@@ -258,6 +300,32 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
       RETURNING ed.event_id`,[id,result.revision,draft.title,draft.text,draft.url,JSON.stringify(media),autoFrom,isPilot]);
     return rows.length===1;
   }
+  async function publishOfficialAlarmUpdate(id,result){
+    const draft=result?.draft;
+    if(!autoFrom||!result?.found||!draft?.alarm||!officialUrl(draft.url))return false;
+    const level=draft.alarm.level;
+    if(![1,2,3].includes(level))return false;
+    const entry={title:'Aktualizace: stupeň požárního poplachu',text:alarmUpdateText(draft.alarm),
+      url:draft.url,media:{mode:'illustration'},alarm_level:level};
+    const {rows}=await db.query(`UPDATE dispatch_editorial ed
+      SET published=ed.published||jsonb_build_array($3::jsonb||jsonb_build_object('at',NOW())),
+          published_at=NOW()
+      FROM events e WHERE e.id=ed.event_id AND e.id=$1 AND ${eligible}
+        AND e.verified_alarm_level IN (2,3,4) AND e.verified_alarm_level>$5
+        AND NOT ed.auto_blocked AND ed.published_at IS NOT NULL AND jsonb_array_length(ed.published)<40
+        AND ed.revision=$2 AND ed.draft->>'url'=$4 AND e.first_seen_at>NOW()-INTERVAL '7 days'
+        AND EXISTS(SELECT 1 FROM jsonb_array_elements(ed.published) AS item WHERE item->>'url'=$4)
+        AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(ed.published) AS item
+          WHERE item->>'alarm_level' IN ('1','2','3') AND (item->>'alarm_level')::int<=$5)
+      RETURNING ed.event_id`,[id,result.revision,JSON.stringify(entry),draft.url,level]);
+    return rows.length===1;
+  }
+  async function latestPublishedAlarm(id){
+    const {rows}=await db.query(`SELECT published FROM dispatch_editorial
+      WHERE event_id=$1 AND published_at IS NOT NULL AND NOT auto_blocked`,[id]);
+    const entry=[...(rows[0]?.published||[])].reverse().find(item=>[1,2,3].includes(item.alarm_level)&&officialUrl(item.url));
+    return entry?{level:entry.alarm_level,label:levelLabels[entry.alarm_level],url:officialUrl(entry.url),published_at:entry.at}:null;
+  }
   async function run({startup=false}={}){
     if(cycleRunning)return;
     cycleRunning=true;
@@ -266,15 +334,17 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
        WHERE ${eligible} AND e.verified_alarm_level IN (2,3,4)
         AND e.first_seen_at>NOW()-INTERVAL '7 days'
         AND (ed.checked_at IS NULL OR ed.checked_at<NOW()-INTERVAL '20 minutes' OR
-          ($1::boolean AND e.id=$2 AND ed.published_at IS NULL AND NOT COALESCE(ed.auto_blocked,false)))
+          ($1::boolean AND e.id=$2 AND NOT COALESCE(ed.auto_blocked,false)
+            AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(ed.published,'[]'::jsonb)) AS item
+              WHERE item->>'alarm_level'='1')))
        ORDER BY CASE WHEN $1::boolean AND e.id=$2 THEN 0 ELSE 1 END,
          ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`,[startup&&!!autoFrom&&allowOsov,osovPilot]);
-      let checked=0,drafts=0,ambiguous=0,source_errors=0,web_published=0;
+      let checked=0,drafts=0,ambiguous=0,source_errors=0,web_published=0,alarm_updates=0;
       for(const {id} of rows){
-        try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);if(await publishOfficial(id,result))web_published++;}}
+        try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);if(await publishOfficial(id,result))web_published++;if(await publishOfficialAlarmUpdate(id,result))alarm_updates++;}}
         catch{source_errors++;}
       }
-      return {checked,drafts,ambiguous,source_errors,web_published};
+      return {checked,drafts,ambiguous,source_errors,web_published,alarm_updates};
     }finally{cycleRunning=false;}
   }
   async function listAdmin(term=''){
@@ -315,5 +385,5 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
     return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL,auto_blocked=true
       WHERE event_id=$1 AND published_at IS NOT NULL RETURNING event_id`,[id])).rows[0]??null;
   }
-  return {research, run, listAdmin,listPublic,publish,withdraw};
+  return {research, run, listAdmin,listPublic,publish,withdraw,latestPublishedAlarm};
 }

@@ -19,7 +19,7 @@
   const storyUrl=id=>'/?view=dispatchStories&story='+encodeURIComponent(id);
   const localTime=new Intl.DateTimeFormat('cs-CZ',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Prague'});
   const dates=t=>t?localTime.format(new Date(t)):'';
-  const levels={2:'II. stupeň',3:'III. stupeň',4:'zvláštní stupeň'};
+  const levels={1:'I. stupeň',2:'II. stupeň',3:'III. stupeň',4:'zvláštní stupeň'};
   async function api(url,body){
     const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     if(!r.ok)throw new Error(String(r.status));
@@ -58,8 +58,10 @@
       if(!data.items.length)list.append(el('p',id?'Tato zpráva není dostupná.':'Zatím nebyla zveřejněna žádná zpráva.','hint'));
       for(const row of data.items){
         const article=el('article',null,'dispatchStoryEntry');
+        const lastAlarm=[...row.published].reverse().find(entry=>levels[entry.alarm_level]);
         article.append(el('h3',row.published[0].title),
-          el('p',[row.city_text,levels[row.verified_alarm_level]].filter(Boolean).join(' · '),'hint'));
+          el('p',[row.city_text,levels[row.verified_alarm_level]?(lastAlarm?'Nejvyšší: ':'')+levels[row.verified_alarm_level]:null,
+            lastAlarm?'Poslední potvrzený HZS: '+levels[lastAlarm.alarm_level]:null].filter(Boolean).join(' · '),'hint'));
         if(!id)article.append(link(storyUrl(row.event_id),'Odkaz na zprávu'));
         const timeline=el('ol',null,'dispatchTimeline');
         for(const entry of [...row.published].reverse()){

@@ -4270,7 +4270,9 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
         ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}
         <div class="eventDetailLine"><span>Délka</span><b>${durationHtml(ev)}</b></div>
-        ${eventDetailLine("Stupeň", ev.alarm_level_text || "")}
+        ${eventDetailLine(ev.editorial_alarm ? "Nejvyšší vyhlášený stupeň" : "Stupeň", ev.alarm_level_text || "")}
+        ${ev.editorial_alarm ? eventDetailLine("Poslední potvrzený stupeň podle HZS", ev.editorial_alarm.label) : ""}
+        ${ev.editorial_alarm?.url ? '<div class="eventDetailLine"><span>Zdroj aktualizace stupně</span><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(ev.editorial_alarm.url)+'">HZS Středočeského kraje</a></div>' : ""}
         ${eventDetailLine("Význam", ev.major_reason || (ev.is_major_event ? "významná událost" : ""))}
       `;
     }
