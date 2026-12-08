@@ -4335,6 +4335,7 @@ const reportsTimer = setInterval(() => runArchivedReportsAutomation("interval"),
 const facebookToken=process.env.FIREWATCH_FACEBOOK_PAGE_TOKEN?.trim();
 const facebookDaily=facebookToken ? makeFacebookDaily({
   token:facebookToken,pool,
+  getAlarms:ids=>editorial.latestPublishedAlarms(ids),
   log:line=>console.info('[facebook-daily]',line)
 }) : null;
 const facebookTimer=facebookDaily ? setInterval(()=>void facebookDaily.run(),15000) : null;
