@@ -215,3 +215,42 @@ test('stale Prague feed cannot switch authority, strict ESP-only can block all l
     assert.deepEqual(await listReconciliationCandidates({source:'all',scope:'full'}),[]);
   } finally { delete process.env.FIREWATCH_ESP_ONLY; }
 });
+
+test('fresh complete Central RSS marks missing incidents unknown without closing or overwriting official details',async()=>{
+  const {parseCentralEspSnapshot}=await import('../rss-worker.js');
+  const vanished='RSS_FEED_901700', manual='RSS_FEED_901701', present='RSS_FEED_901702';
+  for(const id of [vanished, manual, present]) {
+    const row=event(id);
+    assert.equal((await send([row])).status,200);
+    await pool.query(`UPDATE events SET manual_detail_text='Ověřený popis',manual_detail_source='oficiální zdroj',
+      verified_alarm_level=3,alarm_level=3,alarm_level_text='III. stupeň poplachu',is_major_event=TRUE,
+      manual_status_override=CASE WHEN id=$2 THEN 'active' ELSE NULL END WHERE id=$1`,[id,manual]);
+  }
+  const fixture=(ids,date)=>`<rss version="2.0"><channel><title>Zásahy JPO</title><lastBuildDate>${date}</lastBuildDate>${ids.map(id=>`<item><guid>RSS_FEED_${id}</guid><title>Událost</title><link>https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/${id}/</link><description>stav: probíhá zásah</description><pubDate>${date}</pubDate></item>`).join('')}</channel></rss>`;
+  const ids=[901702,...Array.from({length:99},(_,i)=>920000+i)];
+  const now=new Date().toUTCString();
+  const invalid=fixture(ids.slice(0,20),now);
+  assert.equal(parseCentralEspSnapshot(invalid).builtAt,null);
+  assert.equal(parseCentralEspSnapshot(fixture(ids,new Date(Date.now()-3600000).toUTCString())).builtAt,null);
+  assert.equal(parseCentralEspSnapshot(fixture(ids,now).replace('/901702/','/901712/')).builtAt,null);
+  const old=await sendRss(invalid);assert.equal(old.data.unconfirmed,0);
+  const changed=await sendRss(fixture(ids,now));
+  assert.equal(changed.status,200);assert.ok(changed.data.unconfirmed>=1);
+  const read=async id=>(await pool.query('SELECT * FROM events WHERE id=$1',[id])).rows[0];
+  const row=await read(vanished);
+  assert.equal(row.reconciliation_error,'esp_rss_missing');assert.equal(row.normalized_status,'unknown');
+  assert.equal(row.is_closed,false);assert.equal(row.end_time_iso,null);
+  assert.equal(row.alarm_level,3);assert.equal(row.verified_alarm_level,3);
+  assert.equal(row.manual_detail_text,'Ověřený popis');assert.equal(row.manual_detail_source,'oficiální zdroj');
+  assert.equal(annotateEventTime(row).duration_seconds,null);
+  assert.equal(globalThis.FireWatchData.isActive(row),false);
+  assert.equal(globalThis.FireWatchData.durationText(row),'—');
+  assert.notEqual((await read(manual)).reconciliation_error,'esp_rss_missing');
+  assert.notEqual((await read(present)).reconciliation_error,'esp_rss_missing');
+  const active=await request('/api/events?status=open&source=stredocesky&limit=300');
+  assert.ok(active.data.items.every(e=>e.id!==vanished));
+  await sendRss(rssXml({id:'901700',status:'ukončená'}));
+  const recovered=await read(vanished);
+  assert.equal(recovered.reconciliation_error,null);assert.equal(recovered.is_closed,true);
+  assert.equal(recovered.alarm_level,3);assert.equal(recovered.manual_detail_text,'Ověřený popis');
+});

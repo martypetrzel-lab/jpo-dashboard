@@ -1,7 +1,7 @@
 const time = value => value == null ? NaN : Date.parse(value);
 const latest = values => Math.max(...values.map(time).filter(Number.isFinite));
 export function staleActivityDecision(row,{now=Date.now(),hours=72}={}) {
-  if(row.source_kind==='esp' && ['pardubicky','praha'].includes(row.source))return null;
+  if(row.source_kind==='esp' && ['stredocesky','pardubicky','praha'].includes(row.source))return null;
   if(row.is_closed || row.closure_inferred || row.manual_status_override || row.source_kind==='manual' || row.status_source==='manual')return null;
   const cutoff=now-Math.max(24,Number(hours)||72)*3600000;
   // Device clocks take precedence over HTTP receipt time. Delayed delivery of

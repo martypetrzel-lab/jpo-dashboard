@@ -322,3 +322,14 @@ přežije restart a při výpadku ESP se nevrací zpět. Po ověření obou zdro
 lze pro plné vynucení nastavit `FIREWATCH_ESP_ONLY=1` a odstranit staré
 importní plány z Actions. Do té doby ponechte staré cesty u regionů, které
 zatím ESP nepřevzalo; samotné zapnutí příjmu nezastaví funkční sběr.
+
+### Když středočeský zásah zmizí z ověřeného přehledu
+
+FireWatch dál bere Středočeský kraj výhradně z RSS přeposlaného ESP. Pokud
+záznam nejméně 15 minut nebyl vidět a chybí v novém, ověřeně kompletním
+a čerstvém snímku krajského RSS, zobrazí se jako „stav nepotvrzen“ bez
+běžícího času. Zůstává dohledatelný pod svým datem a nepřičítá se k živým
+zásahům. Zmizení, chyba spojení, staré nebo neúplné RSS nikdy samy
+nepotvrzují ukončení. Hodnoty času ukončení, ověřeného stupně a ručního
+popisu se tím nemění. Další skutečná zpráva o události obnoví stav ze
+zdroje; ruční potvrzení stavu má stále přednost.

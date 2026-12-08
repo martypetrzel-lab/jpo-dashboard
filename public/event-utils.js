@@ -31,13 +31,15 @@
       return aliases[region]?.includes(label) ?? false;
     });
   }
+  function stateUnconfirmed(event) {return event?.reconciliation_error === 'esp_rss_missing';}
+  function isActive(event) {return !!event && !event.is_closed && !stateUnconfirmed(event);}
   function sortEvents(items, order = 'active') {
     const time = row => {const t = Date.parse(row.start_time_iso || row.pub_date || '');return Number.isFinite(t) ? t : 0;};
-    return [...items].sort((a,b) => (order === 'active' ? Number(!!a.is_closed)-Number(!!b.is_closed) : 0) || (order === 'oldest' ? time(a)-time(b) : time(b)-time(a)) || String(a.id).localeCompare(String(b.id)));
+    return [...items].sort((a,b) => (order === 'active' ? Number(isActive(b))-Number(isActive(a)) : 0) || (order === 'oldest' ? time(a)-time(b) : time(b)-time(a)) || String(a.id).localeCompare(String(b.id)));
   }
   function registrationSeconds(event,now=Date.now()) {
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
-    if(event?.closure_inferred)return null;
+    if(event?.closure_inferred || stateUnconfirmed(event))return null;
     if(Number(event?.observation_model_version)!==1 || event.duration_source==='manual' || event.manual_status_override || event.source_kind==='manual')return null;
     if(event.registration_was_open!==true || event.observation_reason==='reopened' || (!event.is_closed && event.closed_observed_at!=null))return null;
     const first=Date.parse(event.registered_at||'');
@@ -86,6 +88,7 @@
     const minutes=Math.floor((now-start)/60000);return minutes>0 && minutes<=4320 ? minutes : null;
   }
   function durationInfo(event,now=Date.now()){
+    if(stateUnconfirmed(event))return {minutes:null,estimate:false,tooltip:'Zásah už není ve zveřejněném RSS. Ukončení ani délka nejsou potvrzené.'};
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return {minutes:null,estimate:false,tooltip:'Délku zásahu sledujeme pouze pro Středočeský kraj.'};
     if(event?.closure_inferred)return {minutes:null,estimate:false,tooltip:'Pravděpodobně ukončeno: starý záznam bez potvrzené aktivity. Skutečný čas ukončení a délku nelze doložit.'};
     let minutes=duration(event,now);
@@ -140,5 +143,5 @@
     for(const offset of [120,60]){const date=new Date(wall-offset*60000);if(pragueInput(date.toISOString())===normalized)return date.toISOString();}
     return null;
   }
-  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
+  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
 })(globalThis);
