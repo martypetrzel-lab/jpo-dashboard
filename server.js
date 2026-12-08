@@ -2,7 +2,7 @@ import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
 import { regionalEspOnly, parseEspRegionFeed, buildEspPardubickyDetail } from './esp-regions.js';
-import { upsertEspEvent } from './esp-store.js';
+import { markCentralEspSnapshotAbsence, upsertEspEvent } from './esp-store.js';
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
 import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
 import {espManagesRegion,getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
-import { createRssWorker, parseRssXml, readRssConfig, shouldIngestRssItemForToday, testRssConnection } from "./rss-worker.js";
+import { createRssWorker, parseRssXml, parseCentralEspSnapshot, readRssConfig, shouldIngestRssItemForToday, testRssConnection } from "./rss-worker.js";
 import { shouldIngestPrahaItem } from "./prague-atom.js";
 import { pardubickyAgeClass } from "./pardubicky-rss.js";
 
@@ -2976,9 +2976,10 @@ app.post('/api/ingest/esp/rss', requireEspKey,
   safeRoute(async (req,res) => {
     if (typeof req.body !== 'string' || !req.body.trim())
       return res.status(400).json({ok:false,error:'empty_rss'});
-    let items;
-    try { items = parseRssXml(req.body, {maxItems:100}); }
+    let snapshot;
+    try { snapshot = parseCentralEspSnapshot(req.body); }
     catch { return res.status(400).json({ok:false,error:'invalid_rss'}); }
+    const {items,builtAt}=snapshot;
     const nowIso = new Date().toISOString();
     const feedHash = crypto.createHash('sha256').update(req.body).digest('hex');
     const acknowledged = [];
@@ -3010,11 +3011,12 @@ app.post('/api/ingest/esp/rss', requireEspKey,
       else { if(result.inserted) inserted++; else updated++; }
       if (!result.unchanged && geocodeJobsActive) geocodeJobs.enqueue(item.id);
     }
+    const unconfirmed = builtAt && centralFromEsp() ? await markCentralEspSnapshotAbsence(items.map(item=>item.id),builtAt) : 0;
     await insertIngestLog({source:'esp32_firewatch_v1',sourceKind:'esp',receivedCount:items.length,
       acceptedCount:acknowledged.length,newCount:inserted,updatedCount:updated,unchangedCount:unchanged,
       ip:getClientIp(req),userAgent:req.get('user-agent') || null});
     await upsertEspDeviceStatus({...espTelemetry(req),lastRssAt:nowIso,lastFeedHash:feedHash,lastItemCount:items.length});
-    res.json({ok:true,source:'esp32_firewatch_v1',accepted:acknowledged.length,inserted,updated,unchanged,feedHash});
+    res.json({ok:true,source:'esp32_firewatch_v1',accepted:acknowledged.length,inserted,updated,unchanged,unconfirmed,feedHash});
   })
 );
 

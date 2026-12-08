@@ -359,7 +359,7 @@ function pickLongestActive(items) {
   let best = null;
   let bestMin = -Infinity;
   for (const it of items || []) {
-    if (it.is_closed) continue;
+    if (!FireWatchData.isActive(it)) continue;
     const dm = Number(it.duration_min);
     if (!Number.isFinite(dm)) continue;
     if (dm > bestMin) {
@@ -374,7 +374,7 @@ function buildBriefingText() {
   const items = latestItemsSnapshot || [];
   const open = Number.isFinite(latestStatsSnapshot?.openCount)
     ? Number(latestStatsSnapshot.openCount)
-    : items.filter(x => !x.is_closed).length;
+    : items.filter(x => FireWatchData.isActive(x)).length;
 
   const parts = ["OPS briefing."];
 
@@ -481,7 +481,7 @@ function buildSummaryText() {
   if (Number.isFinite(open) && Number.isFinite(closed)) {
     parts.push(`Aktivní ${open}. Ukončené ${closed}.`);
   } else {
-    const active = (latestItemsSnapshot || []).filter(x => !x.is_closed).length;
+    const active = (latestItemsSnapshot || []).filter(x => FireWatchData.isActive(x)).length;
     parts.push(`Aktivní ${active}.`);
   }
   if (top && Number.isFinite(topCount)) {
@@ -592,6 +592,7 @@ function typeMeta(t) {
 
 function statusEmoji(value) {
   if (value && typeof value === "object") {
+    if (FireWatchData.stateUnconfirmed(value)) return "🟡";
     if (value.closure_inferred) return "⚪";
     if (value.status_source === "source_estimated_unknown") return "🟡";
     if (value.status_source === "source_estimated_open") return "🟠";
@@ -1010,7 +1011,7 @@ function eventBelongsToSelectedDayStrict(it, dayFilter) {
 
   // Přenos do vybraného dne pouze pro stále aktivní významné/vyšší zásahy.
   return !!(
-    !it.is_closed &&
+    FireWatchData.isActive(it) &&
     started &&
     started < selected &&
     (Number(it.alarm_level || 0) >= 2 || !!it.is_major_event)
@@ -1040,7 +1041,7 @@ function getFiltersFromUi() {
 
 
 function isImportantCarryoverEvent(it) {
-  return !!it && !it.is_closed && (Number(it.alarm_level || 0) >= 2 || !!it.is_major_event);
+  return FireWatchData.isActive(it) && (Number(it.alarm_level || 0) >= 2 || !!it.is_major_event);
 }
 
 function carryoverBadgeHtml(it) {
@@ -1068,6 +1069,7 @@ function majorReasonText(it) {
 }
 
 function statusLabelForEvent(it) {
+  if (FireWatchData.stateUnconfirmed(it)) return "stav nepotvrzen";
   if (it?.closure_inferred) return "pravděpodobně ukončeno";
   if (it?.manual_status_override === "active") return "ručně nastaveno: probíhá zásah";
   if (it?.manual_status_override === "completed") return "ručně nastaveno: ukončená";
@@ -1101,7 +1103,7 @@ function renderMajorEvents(items = []) {
   const major = rows.filter(isMajorEventItem);
   const level3 = rows.filter(x => Number(x.alarm_level || 0) === 3).length;
   const level4 = rows.filter(x => Number(x.alarm_level || 0) >= 4).length;
-  const activeMajor = major.filter(x => !x.is_closed || x.status_source === "explicit_open").length;
+  const activeMajor = major.filter(x => FireWatchData.isActive(x)).length;
 
   summary.innerHTML = `
     <div class="majorKpi"><span>Významné</span><b>${major.length}</b></div>
@@ -1209,7 +1211,7 @@ function eventMobileCardHtml(it) {
   const alarmHtml = typeof alarmLevelBadge === "function" ? (alarmLevelBadge(it) || "") : "";
   const carryHtml = typeof carryoverBadgeHtml === "function" ? (carryoverBadgeHtml(it) || "") : "";
   const majorClass = typeof isMajorEventItem === "function" && isMajorEventItem(it) ? " isMajor" : "";
-  const stateClass = it.is_closed ? " isClosed" : " isOpen";
+  const stateClass = FireWatchData.stateUnconfirmed(it) ? "" : it.is_closed ? " isClosed" : " isOpen";
 
   return `
     <article class="eventMobileCard${majorClass}${stateClass}">
@@ -1300,7 +1302,7 @@ function renderTable(items) {
   for (const it of safeItems) {
     const meta = typeMeta(it.event_type);
     const tr = document.createElement("tr");
-    tr.classList.add(it.is_closed ? "eventClosed" : "eventOpen");
+    if (!FireWatchData.stateUnconfirmed(it)) tr.classList.add(it.is_closed ? "eventClosed" : "eventOpen");
     tr.dataset.eventId = String(it.id);
 
     if (typeof isMajorEventItem === "function" && isMajorEventItem(it)) {
@@ -1374,10 +1376,10 @@ function renderMap(items) {
   distinctLayers.forEach(layer=>layer.clearLayers());mapEventPoints=[];
   const rows=FireWatchData.normalizeEvents(items);let mapped=0;
   for(const group of FireWatchData.groupMapEvents(rows)){
-    const it=group.find(row=>!row.is_closed)||group[0];mapped+=group.length;
-    const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(row=>!row.is_closed)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
-    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:group.every(row=>row.is_closed)?0.8:1});
-    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(ev.source==='praha'?'Praha':ev.source==='pardubicky'?'Pardubický kraj':'Středočeský kraj')+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(ev.is_closed?'closed':'active')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
+    const it=group.find(FireWatchData.isActive)||group[0];mapped+=group.length;
+    const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(FireWatchData.isActive)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
+    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1});
+    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(ev.source==='praha'?'Praha':ev.source==='pardubicky'?'Pardubický kraj':'Středočeský kraj')+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(FireWatchData.isActive(ev)?'active':'closed')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
     marker.bindPopup('<div class="fw-map-popup">'+(group.length>1?'<p>'+group.length+' událostí na stejném místě</p>':'')+popup+'</div>',{maxWidth:340,keepInView:true,autoPanPadding:[16,16]});
     marker.addTo(sourceLayers[it.source] || sourceLayers.stredocesky);mapEventPoints.push([it.lat,it.lon]);
     if(popupPoint===it.lat+'|'+it.lon){
@@ -1693,7 +1695,7 @@ function stopAllSims() {
 
 function updateSimsFromItems(items) {
   // ukončené už nesimulujeme
-  const openIds = new Set(items.filter(x => !x.is_closed).map(x => x.id));
+  const openIds = new Set(items.filter(x => FireWatchData.isActive(x)).map(x => x.id));
 
   // stop sims které už nejsou open
   for (const id of [...runningSims.keys()]) {
@@ -1702,7 +1704,7 @@ function updateSimsFromItems(items) {
 
   // start sims pro nové open události (od načtení stránky)
   for (const it of items) {
-    if (it.is_closed) continue;
+    if (!FireWatchData.isActive(it)) continue;
     if (!it.id) continue;
     if (!hasValidCoords(it)) continue;
 
@@ -3055,7 +3057,7 @@ function updateCommandOverview(items = [], stats = null) {
   const mapped = safeItems.filter(x => typeof hasValidCoords === "function" ? hasValidCoords(x) : (Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon)))).length;
   const missing = Math.max(0, safeItems.length - mapped);
   const major = safeItems.filter(x => typeof isMajorEventItem === "function" ? isMajorEventItem(x) : false).length;
-  const open = safeItems.filter(x => !x.is_closed).length;
+  const open = safeItems.filter(x => FireWatchData.isActive(x)).length;
   const closed = safeItems.filter(x => !!x.is_closed).length;
   const carryover = safeItems.filter(x => typeof isImportantCarryoverEvent === "function" && isImportantCarryoverEvent(x) && (x.is_carryover_active || Number(x.carryover_days || 0) > 0)).length;
 
@@ -3095,7 +3097,7 @@ function updateCommandOverview(items = [], stats = null) {
 
   if (primary) {
     const openSorted = safeItems
-      .filter(x => !x.is_closed)
+      .filter(x => FireWatchData.isActive(x))
       .map(x => ({ ...x, __duration: typeof liveDurationForEvent === "function" ? Number(liveDurationForEvent(x) || 0) : Number(x.duration_min || 0) }))
       .sort((a, b) => b.__duration - a.__duration);
 
@@ -3668,7 +3670,7 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Podtyp", ev.subtype || "—")}
         ${eventDetailLine("Stav", statusLabelForEvent(ev))}
         ${ev.manual_status_override ? eventDetailLine("Stav zdroje", ev.source_status || "neznámý") : ""}
-        ${ev.source_record_unavailable ? eventDetailLine("Ověření zdroje", "Zdrojový záznam již není dostupný; poslední známý stav byl zachován.") : ev.reconciliation_error ? eventDetailLine("Ověření zdroje", "Dočasně se nepodařilo ověřit; poslední známý stav byl zachován.") : ""}
+        ${FireWatchData.stateUnconfirmed(ev) ? eventDetailLine("Ověření zdroje", "Záznam už není v aktuálním RSS; ukončení nebylo potvrzeno.") : ev.source_record_unavailable ? eventDetailLine("Ověření zdroje", "Zdrojový záznam již není dostupný; poslední známý stav byl zachován.") : ev.reconciliation_error ? eventDetailLine("Ověření zdroje", "Dočasně se nepodařilo ověřit; poslední známý stav byl zachován.") : ""}
         ${eventDetailLine("Zdroj / oblast", `${sourceLabel(ev)}${ev.region ? ` · ${ev.region}` : ""}`)}
         ${eventDetailLine("Stanice", ev.station_id ? (ev.station_name || ev.station_id) : "Stanice není v databázi")}
         ${eventDetailLine("Jednotky uvedené zdrojem", Array.isArray(ev.responding_units) && ev.responding_units.length ? ev.responding_units.join(", ") : "—")}

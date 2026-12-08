@@ -165,15 +165,37 @@ export function shouldIngestRssItemForToday(item = {}, { previouslyKnownOpen = f
   return !explicitlyClosed && explicitlyOpen;
 }
 
-export function parseRssXml(xml, { maxItems = 35 } = {}) {
+function decodeRssChannel(xml) {
   const input = String(xml || "");
-  const validation = XMLValidator.validate(input);
-  if (validation !== true) throw rssError("invalid_xml");
-  const document = parser.parse(input);
-  const channel = document?.rss?.channel;
-  if (!channel) throw rssError("invalid_xml");
-  const rawItems = channel.item == null ? [] : (Array.isArray(channel.item) ? channel.item : [channel.item]);
-  return rawItems.slice(0, Math.max(0, maxItems)).map(rssItemToEvent);
+  if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(input) || XMLValidator.validate(input) !== true) throw rssError("invalid_xml");
+  const channel = parser.parse(input)?.rss?.channel;
+  if (!channel || typeof channel !== 'object' || Array.isArray(channel)) throw rssError("invalid_xml");
+  const entries = channel.item == null ? [] : (Array.isArray(channel.item) ? channel.item : [channel.item]);
+  return {channel, entries};
+}
+
+export function parseRssXml(xml, { maxItems = 35 } = {}) {
+  const {entries} = decodeRssChannel(xml);
+  return entries.slice(0, Math.max(0, maxItems)).map(rssItemToEvent);
+}
+
+export function parseCentralEspSnapshot(xml, nowMs = Date.now()) {
+  const {channel, entries} = decodeRssChannel(xml);
+  const items = entries.slice(0,100).map(rssItemToEvent);
+  const builtAt = normalizeFeedTimestamp(textValue(channel.lastBuildDate));
+  const builtMs = Date.parse(builtAt);
+  const usableForAbsence = entries.length === 100 && textValue(channel.title) === 'Zásahy JPO' &&
+    Number.isFinite(builtMs) && builtMs >= nowMs-20*60_000 && builtMs <= nowMs+60_000 &&
+    new Set(items.map(item=>item.id)).size === 100 && items.every(item=>{
+      const id = /^RSS_FEED_(\d+)$/.exec(item.id);
+      if (!id || !item.title || !item.statusText || !Number.isFinite(Date.parse(item.pubDate))) return false;
+      try {
+        const url = new URL(item.link);
+        return url.origin === 'https://pkr.kr-stredocesky.cz' && url.pathname === '/pkr/zasahy-jpo/'+id[1]+'/' &&
+          !url.username && !url.password;
+      } catch { return false; }
+    });
+  return {items,builtAt:usableForAbsence ? builtAt : null};
 }
 
 function errorCodes(error) {

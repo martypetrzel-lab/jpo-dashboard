@@ -48,3 +48,18 @@ export async function upsertEspEvent(event, observation) {
     await client.query('ROLLBACK'); throw error;
   } finally { client.release(); }
 }
+
+// A missing feed entry is not closure. Keep raw source status, alarm,
+// verified annotations, coordinates and all observation/end timestamps intact.
+export async function markCentralEspSnapshotAbsence(ids,builtAt) {
+  if (new Set(ids).size !== 100 || !Number.isFinite(Date.parse(builtAt))) return 0;
+  const r = await pool.query(`UPDATE events SET
+      normalized_status='unknown', source_record_unavailable=TRUE,
+      reconciliation_error='esp_rss_missing'
+    WHERE source='stredocesky' AND source_kind='esp' AND is_closed IS FALSE
+      AND manual_status_override IS NULL AND status_source IS DISTINCT FROM 'manual'
+      AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing'
+      AND esp_observed_at < $2::timestamptz - INTERVAL '15 minutes'
+      AND NOT (id=ANY($1::text[])) RETURNING id`,[ids,builtAt]);
+  return r.rows.length;
+}

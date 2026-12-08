@@ -1271,6 +1271,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
+const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing'";
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.
@@ -1294,7 +1295,7 @@ function buildTimeWindowSql(filters, params, iStart) {
         )
         OR
         (
-          is_closed = FALSE
+          ${confirmedOpenSql}
           AND (${t} AT TIME ZONE 'Europe/Prague')::date
               < ((NOW() AT TIME ZONE 'Europe/Prague')::date - $${i}::int)
         )
@@ -1307,14 +1308,14 @@ function buildTimeWindowSql(filters, params, iStart) {
     const days = day === "last7" ? 7 : 30;
     clauses.push(`(
       ((${t} AT TIME ZONE 'Europe/Prague')::date BETWEEN (NOW() AT TIME ZONE 'Europe/Prague')::date - $${i}::int AND (NOW() AT TIME ZONE 'Europe/Prague')::date)
-      OR (is_closed = FALSE AND (${t} AT TIME ZONE 'Europe/Prague')::date < (NOW() AT TIME ZONE 'Europe/Prague')::date - $${i}::int)
+      OR (${confirmedOpenSql} AND (${t} AT TIME ZONE 'Europe/Prague')::date < (NOW() AT TIME ZONE 'Europe/Prague')::date - $${i}::int)
     )`);
     params.push(days - 1);
     i++;
   } else if (day === "custom") {
     clauses.push(`(
       ((${t} AT TIME ZONE 'Europe/Prague')::date BETWEEN $${i}::date AND $${i + 1}::date)
-      OR (is_closed = FALSE AND (${t} AT TIME ZONE 'Europe/Prague')::date < $${i}::date)
+      OR (${confirmedOpenSql} AND (${t} AT TIME ZONE 'Europe/Prague')::date < $${i}::date)
     )`);
     params.push(filters.from, filters.to);
     i += 2;
@@ -1364,7 +1365,7 @@ export async function getEventsFiltered(filters, limit = 400) {
   }
   if (source !== "all") { where.push(`source = $${i}`); params.push(source); i++; }
 
-  if (status === "open") where.push(`is_closed = FALSE`);
+  if (status === "open") where.push(confirmedOpenSql);
   if (status === "closed") where.push(`is_closed = TRUE`);
 
   const dayWin = buildTimeWindowSql(filters, params, i);
@@ -1388,13 +1389,13 @@ export async function getEventsFiltered(filters, limit = 400) {
       reconciliation_error, source_record_unavailable, manual_status_override, manual_override_reason, manual_override_created_at,
       manual_detail_text, manual_detail_source, manual_detail_updated_at,
       (
-        is_closed = FALSE
+        ${confirmedOpenSql}
         AND (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date
             < (NOW() AT TIME ZONE 'Europe/Prague')::date
       ) AS is_carryover_active,
       (
         CASE
-          WHEN is_closed = FALSE
+          WHEN ${confirmedOpenSql}
                AND (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date
                < (NOW() AT TIME ZONE 'Europe/Prague')::date
           THEN ((NOW() AT TIME ZONE 'Europe/Prague')::date - (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date)::int
@@ -1407,9 +1408,9 @@ export async function getEventsFiltered(filters, limit = 400) {
     ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY
       CASE
-        WHEN is_closed = FALSE AND (COALESCE(alarm_level, 0) >= 3 OR COALESCE(is_major_event, FALSE) = TRUE) THEN 0
-        WHEN is_closed = FALSE AND COALESCE(alarm_level, 0) >= 2 THEN 1
-        WHEN is_closed = FALSE THEN 2
+        WHEN ${confirmedOpenSql} AND (COALESCE(alarm_level, 0) >= 3 OR COALESCE(is_major_event, FALSE) = TRUE) THEN 0
+        WHEN ${confirmedOpenSql} AND COALESCE(alarm_level, 0) >= 2 THEN 1
+        WHEN ${confirmedOpenSql} THEN 2
         WHEN COALESCE(alarm_level, 0) >= 3 OR COALESCE(is_major_event, FALSE) = TRUE THEN 3
         ELSE 4
       END ASC,
@@ -1450,7 +1451,7 @@ export async function countEventsFiltered(filters = {}) {
   }
   if (source !== "all") { where.push(`source = $${i}`); params.push(source); i++; }
 
-  if (status === "open") where.push(`is_closed = FALSE`);
+  if (status === "open") where.push(confirmedOpenSql);
   if (status === "closed") where.push(`is_closed = TRUE`);
 
   const dayWin = buildTimeWindowSql(filters, params, i);
@@ -1496,7 +1497,7 @@ export async function getStatsFiltered(filters) {
   }
   if (source !== "all") { where30.push(`source = $${i30}`); params30.push(source); i30++; }
 
-  if (status === "open") where30.push(`is_closed = FALSE`);
+  if (status === "open") where30.push(confirmedOpenSql);
   if (status === "closed") where30.push(`is_closed = TRUE`);
 
   const dayWin30 = buildTimeWindowSql(filters, params30, i30);
@@ -1539,7 +1540,7 @@ export async function getStatsFiltered(filters) {
     `
     SELECT
       SUM(CASE WHEN is_closed THEN 1 ELSE 0 END)::int AS closed,
-      SUM(CASE WHEN NOT is_closed THEN 1 ELSE 0 END)::int AS open
+      SUM(CASE WHEN ${confirmedOpenSql} THEN 1 ELSE 0 END)::int AS open
     FROM events
     ${where30Sql}
     `,
@@ -1561,7 +1562,7 @@ export async function getStatsFiltered(filters) {
     iAll++;
   }
   if (source !== "all") { whereAll.push(`source = $${iAll}`); paramsAll.push(source); iAll++; }
-  if (status === "open") whereAll.push(`is_closed = FALSE`);
+  if (status === "open") whereAll.push(confirmedOpenSql);
   if (status === "closed") whereAll.push(`is_closed = TRUE`);
 
   const mWinAll = buildMonthSql(month, paramsAll, iAll);
@@ -1596,7 +1597,7 @@ export async function getStatsFiltered(filters) {
     cityRankParams.push(source);
     cityRankI++;
   }
-  if (status === "open") cityRankWhere.push(`is_closed = FALSE`);
+  if (status === "open") cityRankWhere.push(confirmedOpenSql);
   if (status === "closed") cityRankWhere.push(`is_closed = TRUE`);
   cityRankWhere.push(`is_jpo_event IS DISTINCT FROM FALSE`);
 
@@ -1734,7 +1735,7 @@ export async function getStatsFiltered(filters) {
     }
     if (source !== "all") { whereLongest.push(`source = $${iL}`); paramsLongest.push(source); iL++; }
     whereLongest.push(`is_jpo_event IS DISTINCT FROM FALSE`);
-    if (status === "open") whereLongest.push(`is_closed = FALSE`);
+    if (status === "open") whereLongest.push(confirmedOpenSql);
     if (status === "closed") whereLongest.push(`is_closed = TRUE`);
 
     if (day !== "all") {
@@ -2096,15 +2097,16 @@ export async function getEventsForPeriod(startIso, endExclusiveIso) {
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
       alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
+      normalized_status, reconciliation_error, source_record_unavailable,
       manual_detail_text, manual_detail_source, manual_detail_updated_at,
       (
-        is_closed = FALSE
+        ${confirmedOpenSql}
         AND (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date
             < (NOW() AT TIME ZONE 'Europe/Prague')::date
       ) AS is_carryover_active,
       (
         CASE
-          WHEN is_closed = FALSE
+          WHEN ${confirmedOpenSql}
                AND (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date
                < (NOW() AT TIME ZONE 'Europe/Prague')::date
           THEN ((NOW() AT TIME ZONE 'Europe/Prague')::date - (COALESCE(NULLIF(pub_date,'' )::timestamptz, NULLIF(start_time_iso,'' )::timestamptz, created_at) AT TIME ZONE 'Europe/Prague')::date)::int
