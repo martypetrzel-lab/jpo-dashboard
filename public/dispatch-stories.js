@@ -121,6 +121,6 @@
   admin.addEventListener('toggle',()=>{if(admin.open)void loadQueue();});
   window.FireWatchStories={
     open(){void loadPublic();void loadQueue();},
-    auth(value){const changed=value!==isAdmin;isAdmin=value;if(!value){++adminLoad;queue.replaceChildren();status.textContent='';admin.open=false;}else if(changed)void loadQueue();}
+    auth(value){const changed=value!==isAdmin;isAdmin=value;admin.hidden=!value;if(!value){++adminLoad;queue.replaceChildren();status.textContent='';admin.open=false;}else if(changed)void loadQueue();}
   };
 })();
