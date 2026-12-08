@@ -48,23 +48,6 @@ test('editing district uses browser storage and existing filter refresh; invalid
  assert.equal(context.getFiltersFromUi().district,'Plzeň-jih');
  assert.equal(loaded(),1);
 });
-test('clustering uses a pinned plugin with fallback and preserves aggregate counts',()=>{
- const layerStub={regular:true};
- let options;
- const context=vm.createContext({matchMedia:()=>({matches:true}),L:{layerGroup:()=>layerStub,divIcon:spec=>spec}});
- vm.runInContext(range('function makeEventMapLayer','function initMap'),context);
- assert.equal(context.makeEventMapLayer(),layerStub);
- context.L.markerClusterGroup=opts=>{options=opts;return 'cluster';};
- assert.equal(context.makeEventMapLayer(),'cluster');assert.equal(options.animate,false);
- const icon=options.iconCreateFunction({getAllChildMarkers:()=>[
-  {options:{firewatchIncidentCount:2}},
-  {options:{firewatchIncidentCount:3,firewatchContainsActive:true}}
- ]});
- assert.match(icon.className,/is-active/);assert.match(icon.html,/5 událostí/);
- const html=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
- assert.match(html,/leaflet\.markercluster@1\.5\.3\/dist\/leaflet\.markercluster\.js" integrity="sha384-/);
-});
-
 test('all-region district presets infer the visible event tab from returned events, not from an invented region',()=>{
  const values={sourceSelect:makeElement('all')};
  const context=vm.createContext({document:{getElementById:id=>values[id]},FireWatchData,activeDistrictFilter:'Plzeň-jih',

@@ -117,10 +117,7 @@ button.mapIncidentTitle { cursor:pointer; padding:3px 0; border:0; background:no
 .mapIncidentGroup { position:sticky; inset-block-start:0; z-index:1; padding:7px 8px; background:var(--fw-panel-raised); color:var(--fw-text); font-size:12px; font-weight:700; }
 .mapIncidentGroup:not(:first-child) { margin-block-start:8px; }
 
-/* Map clusters and a low-friction local district preset. */
-.fw-event-cluster { border-radius:50%; display:grid; place-items:center; background:#262633; border:2px solid #aeb8cf; color:#fff; font-weight:800; font-size:14px; box-shadow:0 2px 6px #0007; }
-.fw-event-cluster.is-active { background:#134838; border-color:#86e7b5; }
-.fw-event-cluster:focus-visible { outline:3px solid #ff986b; outline-offset:3px; }
+/* Saved district preset. */
 .myAreaBar { display:flex; flex-wrap:wrap; gap:7px; padding-block:6px; align-items:center; }
 .myAreaBar .btn,.myAreaForm .btn,.myAreaForm input { min-block-size:44px; }
 #myAreaToggle[aria-pressed=true] { border-color:#86e7b5; color:#9af2c3; background:#172a23; }
