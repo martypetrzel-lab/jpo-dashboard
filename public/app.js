@@ -1248,16 +1248,25 @@ function carryoverBadgeHtml(it) {
 
 function liveDurationForEvent(it) {return FireWatchData.duration(it);}
 
+const alarmDisplayShort = Object.freeze(["", "I. stupeň", "II. stupeň", "III. stupeň", "Zvláštní stupeň"]);
+function alarmNumber(it) {
+  const level=Number(it?.alarm_level || it?.alarmLevel || 0);
+  return Number.isInteger(level)&&level>=1&&level<=4?level:0;
+}
+function noRecordedAlarmText(it) {
+  return it?.is_jpo_event===false ? "Nevztahuje se" : "Stupeň neuveden";
+}
 function alarmLevelBadge(it, view = "current") {
-  const peak = Number(it?.alarm_level || it?.alarmLevel || 0);
+  const peak = alarmNumber(it);
   const peakText = it?.alarm_level_text || it?.alarmLevelText || "";
   const confirmed = Number(it?.editorial_alarm?.level);
   const validConfirmed = Number.isInteger(confirmed) && confirmed >= 1 && confirmed <= 4;
   const grade = ["", "I.", "II.", "III.", "zvláštní / IV."][peak] || String(peak);
   const showConfirmed = view === "current" && validConfirmed && (!peak || confirmed < peak);
   const level = showConfirmed ? confirmed : peak;
+  if (!level && view==="current") return `<span class="hint" title="FireWatch nemá doložený stupeň poplachu">${escapeHtml(noRecordedAlarmText(it))}</span>`;
   if (!level && !it?.is_major_event) return "";
-  const fallbackLabel = ["", "I. stupeň", "II. stupeň", "III. stupeň", "Zvláštní / IV. stupeň"][level];
+  const fallbackLabel = alarmDisplayShort[level];
   const label = showConfirmed
     ? (it.editorial_alarm.label || fallbackLabel) + (peak > confirmed ? ` · nejvýše ${grade}` : "")
     : (view === "peak" && peak ? "Nejvyšší: " : "") + (peakText || (level ? fallbackLabel || `${level}. stupeň poplachu` : "významná událost"));
@@ -4280,7 +4289,7 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
         ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}
         <div class="eventDetailLine"><span>Délka</span><b>${durationHtml(ev)}</b></div>
-        ${eventDetailLine(ev.editorial_alarm ? "Nejvyšší vyhlášený stupeň" : "Stupeň", ev.alarm_level_text || "")}
+        ${eventDetailLine(ev.editorial_alarm ? "Nejvyšší vyhlášený stupeň" : "Stupeň poplachu", alarmNumber(ev) ? ev.alarm_level_text || alarmDisplayShort[alarmNumber(ev)] : noRecordedAlarmText(ev))}
         ${ev.editorial_alarm ? eventDetailLine("Poslední potvrzený stupeň podle HZS", ev.editorial_alarm.label) : ""}
         ${ev.editorial_alarm?.url ? '<div class="eventDetailLine"><span>Zdroj aktualizace stupně</span><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(ev.editorial_alarm.url)+'">HZS Středočeského kraje</a></div>' : ""}
         ${eventDetailLine("Význam", ev.major_reason || (ev.is_major_event ? "významná událost" : ""))}
