@@ -783,6 +783,12 @@
           <label>Najít výjezd<input name="q" type="search" maxlength="100" placeholder="Obec nebo ID výjezdu" /></label>
           <button type="submit" class="btn">Vyhledat</button>
         </form>
+        <section id="dispatchStoryPkr" aria-labelledby="dispatchStoryPkrTitle">
+          <h3 id="dispatchStoryPkrTitle">Vyšší stupně na krajském portálu</h3>
+          <p class="hint">Samostatná ověření II., III. a zvláštního stupně. Čas je poslední aktualizace krajského zdroje, nikoli čas výjezdu či ukončení. Nenahrazuje data z ESP.</p>
+          <p id="dispatchStoryPkrStatus" class="hint" role="status"></p>
+          <ul id="dispatchStoryPkrItems" class="dispatchTimeline"></ul>
+        </section>
         <p id="dispatchStoryStatus" class="hint" role="status"></p>
         <div id="dispatchStoryQueue" class="reportsList"></div>
       </details>
@@ -1307,7 +1313,7 @@ Události bez souřadnic</div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-area-reference-1"></script>
-  <script src="dispatch-stories.js?v=story-controls-1"></script>
+  <script src="dispatch-stories.js?v=pkr-review-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
   <script src="app.js?v=story-controls-1"></script>
 

@@ -6,6 +6,8 @@
   const queue=document.getElementById('dispatchStoryQueue');
   const search=document.getElementById('dispatchStorySearch');
   const status=document.getElementById('dispatchStoryStatus');
+  const pkrStatus=document.getElementById('dispatchStoryPkrStatus');
+  const pkrItems=document.getElementById('dispatchStoryPkrItems');
   let isAdmin=false,adminLoad=0,publicLoad=0,searchTerm='';
   const el=(tag,text,className)=>{const a=document.createElement(tag);if(text)a.textContent=text;if(className)a.className=className;return a;};
   const btn=(text,handler)=>{const a=el('button',text,'btn');a.type='button';a.addEventListener('click',handler);return a;};
@@ -79,10 +81,28 @@
     control.value=value||'';control.maxLength=max;control.required=true;
     wrap.append(control);form.append(wrap);return control;
   }
+  async function loadPkrLeads(seq){
+    if(!pkrStatus||!pkrItems)return;
+    pkrStatus.textContent='Načítám ověření z krajského portálu…';
+    try{
+      const data=await api('/api/admin/dispatch-stories/pkr');
+      if(!isAdmin||seq!==adminLoad)return;
+      const rows=Array.isArray(data.items)?data.items:[];
+      pkrItems.replaceChildren(...rows.map(row=>{
+        const item=el('li');
+        const status={open:'probíhá zásah',closed:'ukončeno',active:'probíhá zásah',completed:'ukončeno'}[row.status]||row.status;
+        item.append(el('strong',row.title),el('p',[levels[row.level],status,dates(row.updated_at)].filter(Boolean).join(' · '),'hint'),
+          link(row.source_url,'Původní přehled kraje ↗',true));
+        return item;
+      }));
+      pkrStatus.textContent=rows.length?'Ověřeno na portálu kraje. Pokud výjezd v ESP chybí, zůstane tady a nevznikne duplicitní záznam.':'Zatím nemáme uložená ověření z krajského portálu.';
+    }catch{if(isAdmin&&seq===adminLoad)pkrStatus.textContent='Ověření z krajského portálu se nepodařilo načíst.';}
+  }
   async function loadQueue(message=''){
     if(!isAdmin || !admin.open || panel.hidden)return;
     const seq=++adminLoad;
     status.textContent='Načítám redakční frontu…';
+    void loadPkrLeads(seq);
     try{
       const {items}=await api('/api/admin/dispatch-stories?q='+encodeURIComponent(searchTerm));
       if(!isAdmin || seq!==adminLoad)return;
@@ -197,6 +217,6 @@
   admin.addEventListener('toggle',()=>{if(admin.open)void loadQueue();});
   window.FireWatchStories={
     open(){void loadPublic();void loadQueue();},
-    auth(value){const changed=value!==isAdmin;isAdmin=value;admin.hidden=!value;if(!value){++adminLoad;queue.replaceChildren();status.textContent='';admin.open=false;}else if(changed)void loadQueue();}
+    auth(value){const changed=value!==isAdmin;isAdmin=value;admin.hidden=!value;if(!value){++adminLoad;queue.replaceChildren();status.textContent='';pkrItems?.replaceChildren?.();if(pkrStatus)pkrStatus.textContent='';admin.open=false;}else if(changed)void loadQueue();}
   };
 })();

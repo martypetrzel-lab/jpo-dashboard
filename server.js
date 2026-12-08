@@ -1,6 +1,7 @@
 import { selectDispatchPlan } from "./dispatch-plan.js";
 import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
+import { makePkrEditorial } from './pkr-editorial.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
@@ -3630,6 +3631,11 @@ app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.json({ok:true,items:await editorial.listPublic(id)});
 }));
+const pkrEditorial=makePkrEditorial(pool);
+app.get("/api/admin/dispatch-stories/pkr",requireAdmin,safeRoute(async(_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.json({ok:true,items:await pkrEditorial.list()});
+}));
 app.get("/api/admin/dispatch-stories",requireAdmin,safeRoute(async(req,res)=>{
   const term=typeof req.query.q==='string'?req.query.q.trim().slice(0,100):'';
   res.setHeader('Cache-Control','no-store');
@@ -4312,8 +4318,16 @@ if(facebookDaily)void facebookDaily.run();
 const runEditorial=(startup=false)=>editorial.run({startup}).then(result=>{
   if(result && (result.checked || result.source_errors))console.info('[dispatch-editorial]',JSON.stringify(result));
 }).catch(error=>console.warn('[dispatch-editorial]',error.code||'database_unavailable'));
-const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(()=>void runEditorial(),10*60*1000);
-if(editorialTimer)void runEditorial(true);
+const runPkrEditorial=()=>pkrEditorial.refresh().then(result=>{
+  if(result && !result.throttled)console.info('[dispatch-editorial-pkr]',JSON.stringify(result));
+}).catch(error=>console.warn('[dispatch-editorial-pkr]',error.code||'source_check_failed'));
+const editorialTick=(startup=false)=>{
+  void runEditorial(startup);
+  // Public county HTML, read-only enrichment for the editorial queue; never an ingest channel.
+  if(process.env.DISPATCH_EDITORIAL_PKR!=='0')void runPkrEditorial();
+};
+const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(editorialTick,10*60*1000);
+if(editorialTimer)editorialTick(true);
 
 
 const server = http.createServer(app);

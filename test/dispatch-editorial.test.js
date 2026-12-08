@@ -164,6 +164,7 @@ test('actual HTTP routes reject anonymous editorial reads and mutations, and new
     assert.match(page,/Zprávy ze zásahů/);
     assert.equal((await fetch(base+'/dispatch-stories.js')).status,200);
     assert.equal((await fetch(base+'/api/admin/dispatch-stories')).status,401);
+    assert.equal((await fetch(base+'/api/admin/dispatch-stories/pkr')).status,401);
     for(const action of ['research','publish','remove-entry','withdraw']){
       assert.equal((await fetch(base+'/api/admin/dispatch-stories/central/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
     }

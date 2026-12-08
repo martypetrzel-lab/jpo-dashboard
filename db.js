@@ -1,5 +1,6 @@
 import {ensureObservationSchema,backfillObservations} from './observation-store.js';
 import { ensureEditorialSchema } from "./dispatch-editorial.js";
+import { ensurePkrEditorialSchema } from "./pkr-editorial.js";
 import { ensureVerifiedAlarmSchema } from "./alarm-only.js";
 import { regionalEspOnly } from './esp-regions.js';
 import { centralFromEsp } from './esp-source.js';
@@ -390,6 +391,7 @@ export async function initDb() {
   );
   await ensureVerifiedAlarmSchema(pool);
   await ensureEditorialSchema(pool);
+  await ensurePkrEditorialSchema(pool);
   await ensureObservationSchema(pool);
   if(process.env.OBSERVATION_MODEL_ENABLED==='1') {
     const summary=await backfillObservations(pool,{apply:process.env.OBSERVATION_BACKFILL_APPLY==='1'});
