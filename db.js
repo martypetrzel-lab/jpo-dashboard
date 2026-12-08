@@ -1458,7 +1458,7 @@ export async function getEventsFiltered(filters, limit = 400) {
 }
 
 
-export async function countEventsFiltered(filters = {}) {
+function filteredEventWhere(filters = {}) {
   const types = Array.isArray(filters?.types) ? filters.types : [];
   const city = String(filters?.city || "").trim();
   const status = String(filters?.status || "all").toLowerCase();
@@ -1495,12 +1495,49 @@ export async function countEventsFiltered(filters = {}) {
   const mWin = buildMonthSql(month, params, i);
   where.push(...mWin.clauses);
 
-  const r = await pool.query(
-    `SELECT COUNT(*)::int AS total FROM events ${where.length ? "WHERE " + where.join(" AND ") : ""}`,
-    params
-  );
+  return {whereSql:where.length?"WHERE "+where.join(" AND "):"",params};
+}
 
+export async function countEventsFiltered(filters = {}) {
+  const {whereSql,params}=filteredEventWhere(filters);
+  const r=await pool.query(`SELECT COUNT(*)::int AS total FROM events ${whereSql}`,params);
   return r.rows?.[0]?.total || 0;
+}
+
+export async function getFilteredEventSummary(filters = {}) {
+  const {whereSql,params}=filteredEventWhere(filters);
+  // Only an explicit start or the source's occurrence/report time counts.
+  // Never pick an incident based on a later refresh or a database insertion time.
+  const result=await pool.query(`
+    WITH matching AS (
+      SELECT id,title,COALESCE(NULLIF(BTRIM(event_type),''),'other') AS type,
+        COALESCE(
+          CASE WHEN start_time_source IN ('manual','explicit','rss_description','esp')
+            THEN NULLIF(start_time_iso,'')::timestamptz ELSE NULL END,
+          NULLIF(reported_at,'')::timestamptz,
+          NULLIF(pub_date,'')::timestamptz
+        ) AS event_at
+      FROM events ${whereSql}
+    ), latest AS (
+      SELECT id,title,event_at FROM matching WHERE event_at IS NOT NULL
+      ORDER BY event_at DESC,id ASC LIMIT 1
+    ), category AS (
+      SELECT type,COUNT(*)::int AS count FROM matching GROUP BY type
+      ORDER BY count DESC,type ASC LIMIT 1
+    )
+    SELECT (SELECT COUNT(*)::int FROM matching) AS recorded_count,
+      latest.id AS last_event_id,latest.title AS last_event_title,latest.event_at AS last_event_at,
+      category.type AS category_type,category.count AS category_count
+    FROM (SELECT 1) AS base LEFT JOIN latest ON TRUE LEFT JOIN category ON TRUE
+  `,params);
+  const row=result.rows[0]||{};
+  return {
+    recorded_count:row.recorded_count||0,
+    last_event_id:row.last_event_id??null,
+    last_event_title:row.last_event_title??null,
+    last_event_at:row.last_event_at??null,
+    most_common_category:row.category_type?{type:row.category_type,count:row.category_count}:null
+  };
 }
 
 

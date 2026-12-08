@@ -1,4 +1,11 @@
-let map, markersLayer, chart;
+let map, mapTiles, markersLayer, chart;
+let mapActive=false;
+let mapViewportGeneration=0;
+let latestMapEventsQuery=null;
+let mapBackWorkspace="overview";
+let mapPickReturnWorkspace=null;
+let mapPickCancelAction=null;
+let manualMapPickHandler=null;
 let eventSourceLayers = {};
 let mapRegionLayerControl;
 const mapCoverageById=new Map([
@@ -625,23 +632,17 @@ function normalizeEventsCoords(items) {return FireWatchData.normalizeEvents(item
 function hasValidCoords(ev) {return FireWatchData.hasCoords(ev);}
 
 function initMap() {
-  map = L.map("map").setView([49.8, 15.3], 7);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 18,
-    attribution: "&copy; OpenStreetMap"
-  }).addTo(map);
+  if (map) return true;
+  if (!window.L || !document.getElementById("map")) return false;
+  map = L.map("map", { maxZoom:18 }).setView([49.8, 15.3], 7);
+  mapTiles=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom:18,
+    attribution:"&copy; OpenStreetMap"
+  });
 
-  eventSourceLayers = {
-    stredocesky: L.layerGroup(),
-    praha: L.layerGroup(),
-    pardubicky: L.layerGroup()
-  };
-  markersLayer = L.layerGroup(Object.values(eventSourceLayers)).addTo(map);
-  mapRegionLayerControl=L.control.layers(null, {
-    "Události · Středočeský kraj": eventSourceLayers.stredocesky,
-    "Události · Praha": eventSourceLayers.praha,
-    "Události · Pardubický kraj": eventSourceLayers.pardubicky
-  }, {collapsed:true}).addTo(map);
+  markersLayer=L.layerGroup().addTo(map);
+  mapRegionLayerControl=L.control.layers(null, {}, {collapsed:true}).addTo(map);
+  for (const [id,coverage] of mapCoverageById) registerMapRegionLayer(id,coverage.label);
 
   // vrstvy: HZS stanice (statické), trasy a vozidla (simulace)
   hzsLayer = L.layerGroup();
@@ -667,7 +668,65 @@ function initMap() {
     msg("coordsMsg", `Vybráno: ${lat.toFixed(6)}, ${lon.toFixed(6)} (událost ${id})`, true);
     setPickMode(false);
   });
+  return true;
+}
 
+function registerMapRegionLayer(id,label) {
+  if (!map || Object.hasOwn(eventSourceLayers,id)) return;
+  const layer=L.layerGroup();
+  eventSourceLayers[id]=layer;
+  markersLayer.addLayer(layer);
+  mapRegionLayerControl.addOverlay(layer,"Události · "+escapeHtml(label));
+}
+
+function loadMapStationsIfNeeded() {
+  if (!mapActive || stationsReadyPromise) return;
+  if (hzsStations.length===HZS_STATIONS_SRC.length && hzsStations.every(s=>Number.isFinite(s.lat) && Number.isFinite(s.lon))) return;
+  stationsReadyPromise=loadStations().finally(()=>{stationsReadyPromise=null;});
+}
+
+function showMapWorkspace() {
+  if (mapActive) {safeInvalidateMap();return true;}
+  if (!initMap()) {
+    const summary=document.getElementById("mapDataSummary");
+    if (summary) summary.textContent="Mapové podklady se nepodařilo načíst. Seznam výjezdů zůstává dostupný.";
+    if(lastGoodLoadAt) renderMapIncidents(latestItemsSnapshot);
+    return false;
+  }
+  mapActive=true;
+  mapViewportGeneration++;
+  mapTiles.addTo(map);
+  if (document.getElementById("hzsStationsToggle")?.checked) hzsLayer.addTo(map);
+  renderHzsStations();
+  loadMapStationsIfNeeded();
+  safeInvalidateMap();
+  if(latestMapEventsQuery!==null) renderMap(latestItemsSnapshot,{query:latestMapEventsQuery});
+  return true;
+}
+
+function hideMapWorkspace() {
+  if (!mapActive) return;
+  mapActive=false;
+  mapViewportGeneration++;
+  stopAllSims();
+  if (mapTiles && map?.hasLayer(mapTiles)) map.removeLayer(mapTiles);
+}
+
+function showMapForAdminPick(cancel) {
+  if (mapPickCancelAction) mapPickCancelAction();
+  mapPickReturnWorkspace=currentWorkspaceView==="map" ? null : currentWorkspaceView;
+  mapPickCancelAction=cancel;
+  setWorkspaceView("map",{updateUrl:false,focus:true});
+  if (mapActive) return true;
+  restoreWorkspaceAfterMapPick();
+  return false;
+}
+
+function restoreWorkspaceAfterMapPick() {
+  const view=mapPickReturnWorkspace;
+  mapPickReturnWorkspace=null;
+  mapPickCancelAction=null;
+  if(view) setWorkspaceView(view,{updateUrl:false,focus:false});
 }
 
 // ==============================
@@ -801,6 +860,7 @@ async function loadStations() {
     // dohledej chybějící souřadnice (pomalu, aby to nebyl spam)
     let changed = false;
     for (const s of hzsStations) {
+      if (!mapActive) break;
       if (Number.isFinite(s.lat) && Number.isFinite(s.lon)) continue;
       try {
         const g = await geocodeStation(s.address);
@@ -1489,10 +1549,7 @@ async function loadMapRegionOptions() {
           btn.setAttribute("aria-pressed","false");
           group.appendChild(btn);
         }
-        const layer=L.layerGroup();
-        eventSourceLayers[source.id]=layer;
-        markersLayer?.addLayer(layer);
-        mapRegionLayerControl?.addOverlay(layer,"Události · "+escapeHtml(label));
+        registerMapRegionLayer(source.id,label);
       }
     }
     if (unrecognized && knownOption()===intended && mapCoverageById.has(unrecognized)) sources.value=unrecognized;
@@ -1645,6 +1702,30 @@ function wireMapWorkbench() {
     if (id==="mapStatusFilter") control.options[0].textContent="Všechny stavy";
     control.addEventListener("change",()=>{shared.value=control.value;applyAndReload();});
   }
+  document.getElementById("mapBackBtn")?.addEventListener("click",()=>{
+    if (mapPickCancelAction) {mapPickCancelAction();return;}
+    setWorkspaceView(mapBackWorkspace,{focus:true});
+  });
+  document.getElementById("mapLocateBtn")?.addEventListener("click",event=>{
+    const button=event.currentTarget;
+    const note=document.getElementById("mapPositionNote");
+    const tell=message=>{if(note){note.textContent=message;note.hidden=!message;}};
+    if (!mapActive || !navigator.geolocation) {tell("Poloha není v tomto prohlížeči dostupná.");return;}
+    const generation=mapViewportGeneration;
+    button.disabled=true;
+    tell("Čekám na polohu…");
+    const finish=message=>{
+      button.disabled=false;
+      if(generation!==mapViewportGeneration || !mapActive) {tell("");return false;}
+      tell(message);
+      return true;
+    };
+    navigator.geolocation.getCurrentPosition(position=>{
+      const {latitude,longitude}=position.coords;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {finish("Polohu nelze určit.");return;}
+      if (finish("Mapa vystředěna na vaši polohu.")) map.setView([latitude,longitude],Math.max(map.getZoom(),12));
+    },()=>finish("Polohu se nepodařilo získat. Zkontrolujte oprávnění nebo vyberte kraj."),{timeout:10000,maximumAge:60000});
+  });
   picker.addEventListener("change",()=>setDay(picker.value));
   document.getElementById("mapDayPrevious")?.addEventListener("click",()=>setDay(FireWatchData.calendarDayOffset(picker.value || eventLocalDateKey(Date.now()),-1)));
   document.getElementById("mapDayNext")?.addEventListener("click",()=>setDay(FireWatchData.calendarDayOffset(picker.value,1)));
@@ -1674,7 +1755,7 @@ function wireMapWorkbench() {
   updateMapWorkbenchControls();
 }
 
-function fitEventMap() {if(mapEventPoints.length)map.fitBounds(mapEventPoints,{padding:[32,32],maxZoom:12});else map.setView([49.8,15.3],7);}
+function fitEventMap() {if(!mapActive||!map)return;if(mapEventPoints.length)map.fitBounds(mapEventPoints,{padding:[32,32],maxZoom:12});else map.setView([49.8,15.3],7);}
 function renderMap(items, {query}={}) {
   if(!markersLayer)return;
   const changed=mapAppliedQuery!==query;
@@ -1721,7 +1802,31 @@ function renderMap(items, {query}={}) {
 }
 
 function safeInvalidateMap() {
-  try { map.invalidateSize(); } catch { /* ignore */ }
+  if (!mapActive || !map) return;
+  try { map.invalidateSize({pan:false}); } catch { /* ignore */ }
+}
+
+function renderCompactStats(summary) {
+  const count=document.getElementById("compactStatsCount"), time=document.getElementById("compactStatsLastTime");
+  const category=document.getElementById("compactStatsCategory"), countInCategory=document.getElementById("compactStatsCategoryCount");
+  const last=document.getElementById("compactStatsLastLink");
+  if(!count || !time || !category || !countInCategory || !last)return;
+  const valid=Number.isSafeInteger(summary?.recorded_count)&&summary.recorded_count>=0;
+  count.textContent=valid ? summary.recorded_count.toLocaleString("cs-CZ") : "—";
+  const timestamp=summary?.last_event_at;
+  const hasTime=valid&&summary.recorded_count>0&&typeof timestamp==="string"&&Number.isFinite(Date.parse(timestamp));
+  time.textContent=hasTime?formatDate(timestamp):"—";
+  if(hasTime)time.dateTime=timestamp;else time.removeAttribute("datetime");
+  const id=typeof summary?.last_event_id==="string"&&summary.last_event_id.length<=512?summary.last_event_id:"";
+  last.hidden=!id||!hasTime;
+  last.dataset.eventId=last.hidden?"":id;
+  last.textContent=last.hidden?"":String(summary.last_event_title||"Detail události").slice(0,200);
+  const top=summary?.most_common_category;
+  const hasCategory=valid&&summary.recorded_count>0&&typeof top?.label==="string"&&Number.isSafeInteger(top.count)&&top.count>0;
+  category.textContent=hasCategory?top.label:"—";
+  countInCategory.textContent=hasCategory?`${top.count.toLocaleString("cs-CZ")} z ${summary.recorded_count.toLocaleString("cs-CZ")}`:"";
+  const status=document.getElementById("compactStatsStatus");
+  if(status)status.textContent=!valid?"Souhrn zatím není k dispozici.":summary.recorded_count===0?"V tomto výběru nejsou zaznamenané události.":"";
 }
 
 function renderChart(byDay) {
@@ -2045,21 +2150,25 @@ function updateSimsFromItems(items) {
     // 🔊 OPS audio: NOVÁ + AKTIVNÍ událost = jen hlas (bez gongu)
     audioOnNewEvent?.(it);
 
-    queueSimulation(it);
+    if (mapActive) queueSimulation(it);
   }
 }
 
 async function startSimulationForEvent(ev) {
-  if (runningSims.has(ev.id)) return;
+  if (!mapActive || runningSims.has(ev.id)) return;
+  const generation=mapViewportGeneration;
+  const mapStillVisible=()=>mapActive&&generation===mapViewportGeneration;
 
   try {
     await stationsReadyPromise; // počkej na stanice (geocoding)
+    if (!mapStillVisible()) return;
     const candidates = pickStationsWithin20km(ev.lat, ev.lon, ev);
     if (candidates.length === 0) return;
 
     // vyber nejrychlejší ETA mezi kandidáty (OSRM)
     let best = null;
     for (const c of candidates.slice(0, 10)) { // limit kvůli requestům
+      if (!mapStillVisible()) return;
       try {
         const r = await osrmRoute([c.station.lat, c.station.lon], [Number(ev.lat), Number(ev.lon)]);
         if (!best || r.duration_s < best.route.duration_s) {
@@ -2070,7 +2179,7 @@ async function startSimulationForEvent(ev) {
       }
     }
 
-    if (!best) return;
+    if (!best || !mapStillVisible()) return;
 
     // route line
     const line = L.polyline(best.route.coords, {
@@ -2192,11 +2301,14 @@ async function loadAll(options = {}) {
     renderTable(items);
     renderMajorEvents(items);
     updateCommandOverview(items, statsJson);
-    renderMap(items, {query:qEvents});
+    latestMapEventsQuery=qEvents;
+    if(mapActive) renderMap(items, {query:qEvents});
+    else if(currentWorkspaceView==="map") renderMapIncidents(items);
 
     // ✅ simulace výjezdu HZS (jen NOVÉ + AKTIVNÍ)
     updateSimsFromItems(items);
 
+    renderCompactStats(statsJson.summary);
     renderChart(statsJson.byDay || []);
     renderCounts(statsJson.openCount, statsJson.closedCount, statsJson.categorySplit);
     if (typeof renderActiveClosedTypeBreakdown === "function") {
@@ -2515,6 +2627,7 @@ function formatHour(hour) {
 }
 
 function renderStatsPro(stats) {
+  const showTrend=stats.comparison?.comparable===true;
   const summary = document.getElementById("statsProSummary");
   const typeBox = document.getElementById("statsProTypeTrend");
   const cityBox = document.getElementById("statsProCityGrowth");
@@ -2533,10 +2646,10 @@ function renderStatsPro(stats) {
         <b>${Number(stats.previous?.total || 0)}</b>
         <small>${escapeHtml(stats.previous?.start || "")} – ${escapeHtml(stats.previous?.end || "")}</small>
       </div>
-      <div class="statsProKpi ${signClass(stats.comparison?.diff)}">
+      <div class="statsProKpi ${showTrend?signClass(stats.comparison.diff):''}">
         <span>Rozdíl</span>
-        <b>${signText(stats.comparison?.diff || 0)}</b>
-        <small>${Number(stats.comparison?.diffPercent || 0)} %</small>
+        <b>${showTrend?signText(stats.comparison.diff):'—'}</b>
+        <small>${showTrend?`${Number(stats.comparison.diffPercent)} %`:escapeHtml(stats.comparison?.note||"Bez srovnatelného období")}</small>
       </div>
       <div class="statsProKpi">
         <span>Aktivní / ukončené</span>
@@ -2557,7 +2670,7 @@ function renderStatsPro(stats) {
       <div class="statsProRow">
         <span>${escapeHtml(x.name)}</span>
         <b>${Number(x.current || 0)}</b>
-        <em class="${signClass(x.diff)}">${signText(x.diff)} / ${Number(x.percent || 0)} %</em>
+        ${showTrend?`<em class="${signClass(x.diff)}">${signText(x.diff)} / ${Number(x.percent || 0)} %</em>`:""}
       </div>
     `).join("") : `<div class="muted">Bez dat</div>`;
   }
@@ -2568,7 +2681,7 @@ function renderStatsPro(stats) {
       <div class="statsProRow">
         <span>${escapeHtml(x.name)}</span>
         <b>${Number(x.current || 0)}</b>
-        <em class="${signClass(x.diff)}">${signText(x.diff)}</em>
+        ${showTrend?`<em class="${signClass(x.diff)}">${signText(x.diff)}</em>`:""}
       </div>
     `).join("") : `<div class="muted">Bez dat</div>`;
   }
@@ -2951,7 +3064,7 @@ function wireWatchNotifications() {
 // ==============================
 
 const WORKSPACE_VIEWS = {
-  overview: { title:"Přehled událostí", description:"Aktuální situace, aktivní a významné zásahy, mapa a poslední události.", sections:["commandOverviewCard","majorEventsCard","mapCard","eventsTableCard"] },
+  overview: { title:"Přehled událostí", description:"Aktuální situace, aktivní a významné zásahy, mapa a poslední události.", sections:["commandOverviewCard","majorEventsCard","eventsTableCard"] },
   events: { title:"Události", description:"Přehledný seznam se stavem, krajem, zdrojem, délkou a ověřením polohy.", sections:["eventsTableCard"] },
   map: { title:"Mapa událostí", description:"Ověřené a přibližné polohy podle krajů a stavu. Události bez polohy zůstávají v seznamu.", sections:["mapCard"] },
   analytics: { title:"Analytika", description:"Trendy, typy, vytížená období, kvalita dat a počasí v jednom pracovním pohledu.", sections:["dailyStatsCard","activeClosedCard","cityRankCard","longestEventsCard","statsProCard","regionalWeatherCard","watchCard"] },
@@ -2982,19 +3095,24 @@ function updateWorkspaceContext() {
 }
 function setWorkspaceView(name,{updateUrl=true,focus=false}={}) {
   if(!WORKSPACE_VIEWS[name]) name="overview";
+  const oldView=currentWorkspaceView;
+  if (name==="map" && oldView!=="map") mapBackWorkspace=oldView;
+  if (name!=="map" && oldView==="map") hideMapWorkspace();
   currentWorkspaceView=name;
   const visible=new Set(WORKSPACE_VIEWS[name].sections);
   for(const id of WORKSPACE_SECTION_IDS){const el=document.getElementById(id);if(el)el.hidden=!visible.has(id);}
   const supporters=document.getElementById("supportersCard");
   if(supporters){supporters.classList.toggle("supportersHidden",name!=="supporters");supporters.setAttribute("aria-hidden",String(name!=="supporters"));}
   document.body.dataset.workspace=name;
-  document.querySelectorAll(".fwSidebarNav [data-workspace]").forEach(button=>{const active=button.dataset.workspace===name;button.classList.toggle("is-active",active);button.setAttribute("aria-current",active?"page":"false");});
+  document.querySelectorAll(".fwSidebarNav [data-workspace], .fwPrimaryNav [data-workspace], .fwSecondaryMobileNav [data-workspace]").forEach(button=>{const active=button.dataset.workspace===name;button.classList.toggle("is-active",active);button.setAttribute("aria-current",active?"page":"false");});
   updateWorkspaceContext();
   updateMapWorkbenchControls();
   if(name==="regions"&&!regionComparisonPayload&&!regionComparisonRequest)loadRegionComparison();
-  safeInvalidateMap();
+  if (name!=="overview" || focus) setLandingVisible(false);
+  if (name==="map") showMapWorkspace();
+  document.querySelector(".skipLink")?.setAttribute("href",name==="map"?"#mapWorkspaceTitle":"#workspaceTitle");
   if(updateUrl) syncUrlWithFilters();
-  if(focus){window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});document.getElementById("workspaceTitle")?.focus?.({preventScroll:true});}
+  if(focus){window.scrollTo({top:0,behavior:name==="map"||matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});document.getElementById(name==="map"?"mapWorkspaceTitle":"workspaceTitle")?.focus?.({preventScroll:true});}
 }
 
 function syncUrlWithFilters() {
@@ -3094,14 +3212,11 @@ function wireMyAreaFilter() {
 
 function wireProfessionalLayout() {
   syncAdminVisibility();rerenderCurrentTableForAdminButtons();
-  const closeMobileSidebar=()=>document.body.classList.remove("fwSidebarOpen");
-  document.getElementById("mobileSidebarToggle")?.addEventListener("click",()=>document.body.classList.toggle("fwSidebarOpen"));
   const initialView=restoreUiFromUrl();toggleCustomDateFields();setWorkspaceView(initialView,{updateUrl:false});renderActiveFilterChips();
   document.querySelectorAll("[data-scroll-target]").forEach(btn=>btn.addEventListener("click",()=>{
     const id=btn.dataset.scrollTarget,workspace=btn.dataset.workspace || Object.entries(WORKSPACE_VIEWS).find(([,view])=>view.sections.includes(id))?.[0];
-    if(id==="adminBtn"){document.getElementById("adminBtn")?.click();closeMobileSidebar();return;}
+    if(id==="adminBtn"){document.getElementById("adminBtn")?.click();return;}
     if(workspace)setWorkspaceView(workspace,{focus:true});
-    closeMobileSidebar();
   }));
   const filters=document.getElementById("mainFilters"),filterToggle=document.getElementById("filterToggleBtn");
   filterToggle?.addEventListener("click",()=>{const open=filters.classList.toggle("isOpen");filterToggle.setAttribute("aria-expanded",String(open));filterToggle.textContent=open?"Skrýt filtry":"Upravit filtry";});
@@ -3568,6 +3683,11 @@ function clearManualCoordsInputs() {
 }
 
 function startManualMapPick() {
+  if (!showMapForAdminPick(restoreManualModalAfterMapPick)) {
+    const hint=document.getElementById("manualCoordsHint");
+    if(hint) hint.textContent="Mapu se nepodařilo otevřít. Souřadnice lze zadat ručně.";
+    return;
+  }
   __manualMapPickMode = true;
 
   const back = document.getElementById("manualEventModalBackdrop");
@@ -3582,34 +3702,25 @@ function startManualMapPick() {
   const hint = document.getElementById("manualCoordsHint");
   if (hint) hint.textContent = "Režim výběru na mapě aktivní. Klikni do mapy na místo výjezdu.";
 
-  if (map) {
-    try {
-      map.getContainer().classList.add("mapPickMode");
-      map.once("click", (ev) => {
-        __manualMapPickMode = false;
-        try { map.getContainer().classList.remove("mapPickMode"); } catch {}
-        setManualCoords(ev.latlng.lat, ev.latlng.lng);
-
-        const modal = document.getElementById("manualEventModalBackdrop");
-        if (modal) modal.style.display = "flex";
-        if (restore) restore.style.display = "none";
-      });
-    } catch {}
-  } else {
-    alert("Mapa zatím není připravená.");
-    if (back) back.style.display = "flex";
-  }
+  map.getContainer().classList.add("mapPickMode");
+  manualMapPickHandler=ev=>{
+    setManualCoords(ev.latlng.lat,ev.latlng.lng);
+    restoreManualModalAfterMapPick();
+  };
+  map.once("click",manualMapPickHandler);
 }
 
 function restoreManualModalAfterMapPick() {
   __manualMapPickMode = false;
-  try { if (map) map.getContainer().classList.remove("mapPickMode"); } catch {}
+  if(map&&manualMapPickHandler) map.off("click",manualMapPickHandler);
+  manualMapPickHandler=null;
+  map?.getContainer().classList.remove("mapPickMode");
+  restoreWorkspaceAfterMapPick();
   const modal = document.getElementById("manualEventModalBackdrop");
   if (modal) modal.style.display = "flex";
   const restore = document.getElementById("restoreAdminPanelBtn");
   if (restore) restore.style.display = "none";
 }
-
 
 // ==============================
 // FireWatchCZ Web v2.4 – ruční editace události
@@ -4388,28 +4499,30 @@ function setManualCreateCoords(lat, lon) {
 }
 
 function startManualCreateMapPick() {
-  const adminModal = document.getElementById("adminModal");
-  if (adminModal) adminModal.style.display = "none";
-
-  const msg = document.getElementById("manualCreateMsg");
-  if (msg) msg.textContent = "Klikni na mapě na místo výjezdu.";
-
-  if (!map) {
-    if (adminModal) adminModal.style.display = "";
-    if (msg) msg.textContent = "Mapa zatím není připravená.";
+  const adminModal=document.getElementById("adminModal");
+  const msg=document.getElementById("manualCreateMsg");
+  const restore=()=>{
+    map?.off("click",pick);
+    map?.getContainer().classList.remove("mapPickMode");
+    restoreWorkspaceAfterMapPick();
+    if(adminModal) adminModal.style.display="";
+  };
+  const cancel=()=>{
+    restore();
+    if(msg) msg.textContent="Výběr na mapě zrušen.";
+  };
+  const pick=ev=>{
+    setManualCreateCoords(ev.latlng.lat,ev.latlng.lng);
+    restore();
+  };
+  if(!showMapForAdminPick(cancel)) {
+    if(msg) msg.textContent="Mapu se nepodařilo otevřít. Souřadnice lze zadat ručně.";
     return;
   }
-
-  try {
-    map.getContainer().classList.add("mapPickMode");
-    map.once("click", (ev) => {
-      try { map.getContainer().classList.remove("mapPickMode"); } catch {}
-      setManualCreateCoords(ev.latlng.lat, ev.latlng.lng);
-      if (adminModal) adminModal.style.display = "";
-    });
-  } catch {
-    if (adminModal) adminModal.style.display = "";
-  }
+  if(adminModal) adminModal.style.display="none";
+  if(msg) msg.textContent="Klikni na mapě na místo výjezdu.";
+  map.getContainer().classList.add("mapPickMode");
+  map.once("click",pick);
 }
 
 function fillManualCreateStartDefault() {
@@ -4674,6 +4787,9 @@ function wireManualCreateAndDiagnostics() {
 }
 
 // UI events
+document.getElementById("compactStatsLastLink")?.addEventListener("click",event=>{
+  const id=event.currentTarget.dataset.eventId;if(id)openEventDetailModal(id);
+});
 document.getElementById("refreshBtn").addEventListener("click", () => loadAll());
 document.getElementById("applyBtn").addEventListener("click", () => { document.getElementById("mainFilters")?.classList.remove("isOpen");document.getElementById("filterToggleBtn")?.setAttribute("aria-expanded","false");loadAll(); });
 document.getElementById("resetBtn").addEventListener("click", () => { resetFilters(); loadAll(); });
@@ -4692,7 +4808,6 @@ window.addEventListener("resize", () => {
 });
 window.addEventListener("orientationchange", () => safeInvalidateMap());
 
-initMap();
 initLandingPage();
 wireProfessionalLayout();
 wireEventRegionPickers();
@@ -4733,23 +4848,16 @@ wireWatchNotifications();
   }
 })();
 
-// HZS stanice toggle (statická vrstva)
-hzsStationsToggleEl = document.getElementById("hzsStationsToggle");
-if (hzsStationsToggleEl) {
+// Station overlays and their lookups start only inside the map workspace.
+hzsStationsToggleEl=document.getElementById("hzsStationsToggle");
+hzsStationsToggleEl?.addEventListener("change",()=>{
+  if (!mapActive || !hzsLayer || !map) return;
   if (hzsStationsToggleEl.checked) {
     hzsLayer.addTo(map);
-  }
-  hzsStationsToggleEl.addEventListener("change", () => {
-    if (hzsStationsToggleEl.checked) {
-      hzsLayer.addTo(map);
-      renderHzsStations();
-    } else {
-      try { map.removeLayer(hzsLayer); } catch { /* ignore */ }
-    }
-  });
-}
-
-stationsReadyPromise = loadStations();
+    renderHzsStations();
+    loadMapStationsIfNeeded();
+  } else map.removeLayer(hzsLayer);
+});
 
 loadMapRegionOptions().finally(()=>loadAll());
 
@@ -5628,6 +5736,7 @@ function ensurePickOverlay() {
 function startPickMode() {
   const id = document.getElementById("coordsEventId")?.value?.trim();
   if (!id) return msg("coordsMsg", "Nejdřív vyber událost.", false);
+  if (!showMapForAdminPick(()=>stopPickMode(true))) return msg("coordsMsg","Mapu se nepodařilo otevřít.",false);
 
   pickingCoords = true;
   pickReturnModal = "admin";
@@ -5654,6 +5763,7 @@ function stopPickMode(reopen = false) {
 
   if (pickOverlayEl) pickOverlayEl.style.display = "none";
 
+  restoreWorkspaceAfterMapPick();
   if (reopen && pickReturnModal) {
     openModal(pickReturnModal);
   }

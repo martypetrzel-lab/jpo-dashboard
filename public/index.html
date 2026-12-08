@@ -22,13 +22,11 @@
 
   <link rel="stylesheet" href="interface.css" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=regional-3" />
+  <link rel="stylesheet" href="responsive.css?v=map-focus-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
   <a class="skipLink" href="#workspaceTitle">Přejít na přehled</a>
-
-  <button id="mobileSidebarToggle" class="mobileSidebarToggle" type="button">☰ Menu</button>
 
   <aside id="fwSidebar" class="fwSidebar">
     <div class="fwSidebarBrand fwSidebarBrandLogo">
@@ -37,10 +35,6 @@
 
     <nav class="fwSidebarNav" aria-label="FireWatch navigace">
       <button type="button" data-workspace="overview" data-scroll-target="commandOverviewCard" class="is-active">Přehled</button>
-      <button type="button" data-workspace="events" data-scroll-target="eventsTableCard">Události</button>
-      <button type="button" data-workspace="map" data-scroll-target="mapCard">Mapa</button>
-      <button type="button" data-workspace="analytics" data-scroll-target="statsProCard">Analytika</button>
-      <button type="button" data-workspace="regions" data-scroll-target="regionComparisonCard">Porovnání krajů</button>
       <button type="button" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
       <button type="button" class="supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
       <button type="button" class="adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
@@ -54,6 +48,18 @@
 
 
   <div class="fwAppShell">
+    <nav class="fwPrimaryNav" aria-label="Hlavní navigace">
+      <button type="button" class="btn" data-workspace="events" data-scroll-target="eventsTableCard">Výjezdy</button>
+      <button type="button" class="btn" data-workspace="map" data-scroll-target="mapCard">Mapa</button>
+      <button type="button" class="btn" data-workspace="analytics" data-scroll-target="statsProCard">Statistiky</button>
+      <button type="button" class="btn" data-workspace="regions" data-scroll-target="regionComparisonCard">Porovnání krajů</button>
+    </nav>
+    <nav class="fwSecondaryMobileNav" aria-label="Další části FireWatch">
+      <button type="button" class="btn" data-workspace="overview" data-scroll-target="commandOverviewCard">Přehled</button>
+      <button type="button" class="btn" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
+      <button type="button" class="btn supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
+      <button type="button" class="btn adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
+    </nav>
 <header class="topbar">
     <div class="title titleLogo">
       <span class="topbarLabel">VEŘEJNÝ PŘEHLED <span>/ ČESKÁ REPUBLIKA</span></span>
@@ -373,7 +379,7 @@
         </div>
 
         <div class="v28QuickActions">
-          <button type="button" class="btn quickJump" data-scroll-target="mapCard">Mapa</button>
+          <button type="button" class="btn primary quickJump" data-workspace="map" data-scroll-target="mapCard">Otevřít mapu</button>
           <button type="button" class="btn quickJump" data-scroll-target="eventsTableCard">Výjezdy</button>
           <button type="button" class="btn quickJump" data-scroll-target="regionalWeatherCard">Počasí</button>
           <button type="button" class="btn quickJump" data-scroll-target="reportsArchiveCard">Reporty</button>
@@ -470,18 +476,12 @@
       </div>
     </section>
 
-<section id="mapCard" class="card mapCard v28MapCard">
-      <div class="cardHeader">
-        <h2>Mapa výjezdů</h2>
-        <div class="hint legend">
-          <span class="legendItem">🔥 požár</span>
-          <span class="legendItem">🚗 nehoda</span>
-          <span class="legendItem">🛠️ technická</span>
-          <span class="legendItem">🚑 záchrana</span>
-          <span class="legendItem">🚫 planý poplach</span>
-          <span class="legendItem">❓ jiné</span>
-        </div>
-      </div>
+<section id="mapCard" class="card mapCard v28MapCard" hidden aria-labelledby="mapWorkspaceTitle">
+      <header class="mapWorkspaceHeader">
+        <button id="mapBackBtn" class="btn" type="button" aria-label="Zpět z mapy">‹ Zpět</button>
+        <h2 id="mapWorkspaceTitle" tabindex="-1">Mapa výjezdů</h2>
+        <button id="mapLocateBtn" class="btn" type="button" title="Vystředit mapu na moji polohu">◎ Moje poloha</button>
+      </header>
       <div class="mapWorkbenchControls">
         <div class="mapDayControls" role="group" aria-label="Datum na mapě">
           <button type="button" class="btn" id="mapDayPrevious" aria-label="Předchozí den">‹</button>
@@ -498,11 +498,18 @@
       </div>
       <div class="mapToolbar">
         <p id="mapDataSummary" aria-live="polite">Načítám polohy…</p>
-        <span class="mapLegendStates">● aktivní · zeslabené ukončené či nepotvrzené</span>
+        <details class="mapLegendDisclosure"><summary>Legenda</summary>
+          <div class="hint legend">
+            <span>🔥 požár</span><span>🚗 nehoda</span><span>🛠️ technická</span>
+            <span>🚑 záchrana</span><span>🚫 planý poplach</span><span>❓ jiné</span>
+            <span>● aktivní · zeslabené ukončené či nepotvrzené</span>
+          </div>
+        </details>
         <button id="mapFitBtn" class="btn" type="button">Přiblížit výjezdy</button>
         <button id="mapResetBtn" class="btn" type="button">Celá ČR</button>
       </div>
       <p class="hint mapCoverageNote" id="mapCoverageNote" hidden></p>
+      <p class="hint mapPositionNote" id="mapPositionNote" role="status" hidden></p>
       <div class="mapWorkbench">
         <div id="map" role="region" aria-label="Interaktivní mapa výjezdů"></div>
         <section class="mapIncidentsPane" aria-labelledby="mapIncidentsTitle">
@@ -517,9 +524,16 @@
     </section>
 <section id="dailyStatsCard" class="card chartCard v28MiniPanel">
       <div class="cardHeader">
-        <h2>Statistika (30 dní)</h2>
-        <div class="hint">Počet výjezdů po dnech</div>
+        <h2>Statistiky výjezdů</h2>
+        <div class="hint">Souhrn podle zvoleného období a filtrů. Nejde o úplnou statistiku HZS.</div>
       </div>
+      <dl class="compactStats">
+        <div><dt>Evidované události</dt><dd id="compactStatsCount">—</dd></div>
+        <div><dt>Poslední událost</dt><dd><time id="compactStatsLastTime">—</time></dd><dd><button id="compactStatsLastLink" class="compactStatsDetail" type="button" hidden></button></dd></div>
+        <div><dt>Nejčastější typ</dt><dd id="compactStatsCategory">—</dd><dd class="hint" id="compactStatsCategoryCount"></dd></div>
+      </dl>
+      <p class="hint" id="compactStatsStatus" role="status">Načítám souhrn…</p>
+      <div class="hint compactStatsChartLabel">Výjezdy HZS/JPO po dnech</div>
       <div class="canvasWrap">
         <canvas id="chartByDay" height="140"></canvas>
       </div>
@@ -1254,8 +1268,8 @@ Události bez souřadnic</div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="event-utils.js?v=regional-3"></script>
-  <script src="app.js?v=regional-3"></script>
+  <script src="event-utils.js?v=map-focus-1"></script>
+  <script src="app.js?v=map-focus-1"></script>
 
   
 </div>

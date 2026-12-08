@@ -141,3 +141,68 @@ button.mapIncidentTitle { cursor:pointer; padding:3px 0; border:0; background:no
 .regionComparisonCharts > div { min-width:0; }
 .regionComparisonCard .tableWrap { max-width:100%; overflow-x:auto; }
 .regionMapLink { display:inline-block; margin-top:.3rem; text-decoration:underline; text-underline-offset:.2em; }
+
+/* Primary destinations stay directly visible before secondary actions. */
+.fwPrimaryNav { position:sticky; inset-block-start:0; z-index:2000; display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:7px clamp(8px,2vw,20px);
+  background:var(--fw-panel); border-bottom:1px solid var(--fw-line); }
+.fwPrimaryNav .btn,.fwSecondaryMobileNav .btn { min-block-size:44px; min-inline-size:0; white-space:normal; }
+.fwPrimaryNav .btn[aria-current=page],.fwSecondaryMobileNav .btn[aria-current=page] {
+  color:#abf2c5; outline:1px solid #53c492; outline-offset:-1px;
+}
+.fwSecondaryMobileNav { display:none; }
+@media(max-width:1050px) {
+  #fwSidebar { display:none !important; }
+  .fwAppShell { padding-top:0 !important; }
+  .fwSecondaryMobileNav { display:flex; flex-wrap:wrap; gap:5px; padding:6px 8px; }
+  .fwSecondaryMobileNav .btn { font-size:12px; }
+}
+@media(max-width:480px) { .fwPrimaryNav { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* The map is a normal in-page workspace, not a browser fullscreen request. */
+body[data-workspace="map"] #fwSidebar, body[data-workspace="map"] .topbar,
+body[data-workspace="map"] .fwPrimaryNav, body[data-workspace="map"] .fwSecondaryMobileNav,
+body[data-workspace="map"] .workspaceContext, body[data-workspace="map"] #mainFilters,
+body[data-workspace="map"] #landingPage, body[data-workspace="map"] #publicGuestHero { display:none !important; }
+body[data-workspace="map"] .fwAppShell { width:100% !important; margin:0 !important; padding:0 !important; max-width:none !important; }
+body[data-workspace="map"] main.grid { display:block; min-height:100dvh; padding:0 !important; }
+body[data-workspace="map"] #mapCard { margin:0; padding:8px clamp(8px,2vw,20px) 10px; min-height:100dvh; border:0; border-radius:0 !important; }
+#mapCard[hidden] { display:none !important; }
+.mapWorkspaceHeader { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+.mapWorkspaceHeader h2 { margin:0; font-size:clamp(16px,2.4vw,25px); text-align:center; }
+.mapWorkspaceHeader > button { flex:none; min-block-size:44px; }
+.mapWorkbenchControls { padding:5px 0; gap:5px 12px; }
+.mapWorkbenchControls select,.mapWorkbenchControls button,.mapWorkbenchControls input { min-block-size:42px; }
+.mapToolbar { gap:6px; margin-block:3px 4px; }
+.mapToolbar .btn { flex:0 0 auto; min-block-size:38px; padding-inline:8px; }
+.mapLegendDisclosure { position:relative; font-size:12px; }
+.mapLegendDisclosure summary { cursor:pointer; padding:8px 3px; }
+.mapLegendDisclosure[open] .legend { position:absolute; inset:100% auto auto 0; z-index:2000; width:min(240px,75vw);
+  display:flex; flex-wrap:wrap; gap:5px; background:var(--fw-panel); color:var(--fw-text);
+  border:1px solid var(--fw-line); border-radius:10px; padding:8px; }
+.mapPositionNote { margin:0 0 3px; }
+body[data-workspace="map"] #mapCard .mapWorkbench #map { block-size:clamp(330px,calc(100dvh - 166px),100dvh); }
+@media(max-width:760px) {
+  .mapWorkspaceHeader > button { min-block-size:44px; padding-inline:7px; }
+  .mapWorkbenchControls { gap:5px; }
+  .mapDayControls { gap:5px; }
+  .mapDayControls .btn { min-inline-size:40px; }
+  .mapDataFilters { flex-basis:100%; gap:5px; }
+  .mapDataFilters label { flex:1 1 0; }
+  .mapToolbar p { flex:1 1 120px; }
+  body[data-workspace="map"] #mapCard .mapWorkbench #map { block-size:clamp(285px,calc(100dvh - 206px),100dvh); }
+}
+
+/* A compact summary above the existing analytics charts. */
+.compactStats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:.8rem 0 .45rem; }
+.compactStats > div { min-width:0; border:1px solid var(--fw-border,#494949); border-radius:10px; padding:.7rem; background:var(--fw-panel-raised,#242526); }
+.compactStats dt { color:var(--fw-muted,#aeb3ba); font-size:.8rem; }
+.compactStats dd { margin:.25rem 0 0; font-size:clamp(.95rem,2vw,1.3rem); font-weight:700; overflow-wrap:anywhere; }
+.compactStats dd.hint { font-size:.78rem; font-weight:400; }
+.compactStatsDetail { padding:0; border:0; background:none; color:inherit; text-align:start; text-decoration:underline; text-underline-offset:.18em; font:inherit; font-size:.8rem; cursor:pointer; }
+.compactStatsDetail[hidden], #compactStatsStatus:empty { display:none; }
+.compactStatsChartLabel { margin-top:.75rem; }
+@media (max-width:570px) { .compactStats { grid-template-columns:1fr; } }
+/* Only the compact primary navigation sticks; the status bar scrolls normally. */
+.fwAppShell > .topbar { position:relative; top:auto; }
+@media print { .fwPrimaryNav, .fwSecondaryMobileNav { display:none !important; } }
