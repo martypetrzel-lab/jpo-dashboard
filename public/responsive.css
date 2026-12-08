@@ -57,3 +57,13 @@
   #manualEventModalBackdrop .modalActions button { flex: 1 1 140px; white-space: normal; }
   #manualEventModalBackdrop input, #manualEventModalBackdrop select { font-size: 16px; }
 }
+
+/* Dedicated lists for the selected region, kept easy to switch on touch screens. */
+.eventRegionPicker { display:grid; gap:7px; margin:4px 0 16px; }
+.eventRegionButtons { display:flex; flex-wrap:wrap; gap:8px; }
+.eventRegionButtons button { min-block-size:44px; max-inline-size:100%; white-space:normal; }
+.eventRegionButtons button[aria-pressed="true"] { background:var(--fw-accent, #ff986b); color:#19120d; border-color:var(--fw-accent, #ff986b); }
+.eventRegionButtons button:focus-visible { outline:2px solid #ff986b; outline-offset:3px; }
+@media (max-width:480px) {
+  .eventRegionButtons button { flex:1 1 124px; }
+}

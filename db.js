@@ -1,5 +1,6 @@
 import {ensureObservationSchema,backfillObservations} from './observation-store.js';
 import { ensureVerifiedAlarmSchema } from "./alarm-only.js";
+import { regionalEspOnly } from './esp-regions.js';
 import { centralFromEsp } from './esp-source.js';
 import {canImprove} from './geocoding.js';
 import { normalizeReportFilters, buildReportWhere } from "./report-query.js";
@@ -853,6 +854,8 @@ export async function autoCloseStaleOpenEvents({ staleMinutes = 20, limit = 200 
       FROM events
       WHERE is_closed = FALSE
         AND COALESCE(source_kind, 'esp') = 'esp'
+        AND source IS DISTINCT FROM 'pardubicky'
+        AND source IS DISTINCT FROM 'praha'
         AND esp_observed_at IS NULL
         AND ($4::boolean=FALSE OR source IS DISTINCT FROM 'stredocesky')
         AND status_source IS DISTINCT FROM 'explicit_open'
@@ -2470,9 +2473,26 @@ function reconciliationScopeWhere(scope) {
   return "TRUE";
 }
 
+// A region remains ESP-owned after the first real successful relay, including
+// across restarts. Never fall back to external writes during an ESP outage.
+export async function espManagesRegion(source) {
+  if (regionalEspOnly() || (source === 'stredocesky' && centralFromEsp())) return true;
+  const marker = source === 'pardubicky' ? 'esp_region_pardubicky_detail' :
+    source === 'praha' ? 'esp_region_praha' : null;
+  if (!marker) return false;
+  const r = await pool.query('SELECT 1 FROM ingest_log WHERE source=$1 AND accepted_count>0 LIMIT 1',[marker]);
+  return r.rows.length > 0;
+}
+
+const espOwnedReconciliationFilter = `NOT EXISTS (
+  SELECT 1 FROM ingest_log WHERE accepted_count>0 AND source=CASE events.source
+    WHEN 'praha' THEN 'esp_region_praha' WHEN 'pardubicky' THEN 'esp_region_pardubicky_detail' END)`;
+
 export async function listReconciliationCandidates({ source = "all", scope = "active", limit = 50, cursorSource = null, cursorExternalId = null } = {}) {
   const params = [];
   const where = ["external_id IS NOT NULL", "source IN ('stredocesky','pardubicky','praha')", reconciliationScopeWhere(scope)];
+  if (regionalEspOnly()) where.push('FALSE');
+  else where.push(espOwnedReconciliationFilter);
   if (centralFromEsp()) where.push("source <> 'stredocesky'");
   if (source !== "all") { params.push(source); where.push(`source=$${params.length}`); }
   if (cursorSource != null && cursorExternalId != null) {
@@ -2487,6 +2507,8 @@ export async function listReconciliationCandidates({ source = "all", scope = "ac
 export async function countReconciliationCandidates({ source = "all", scope = "active" } = {}) {
   const params = [];
   const where = ["external_id IS NOT NULL", "source IN ('stredocesky','pardubicky','praha')", reconciliationScopeWhere(scope)];
+  if (regionalEspOnly()) where.push('FALSE');
+  else where.push(espOwnedReconciliationFilter);
   if (centralFromEsp()) where.push("source <> 'stredocesky'");
   if (source !== "all") { params.push(source); where.push(`source=$${params.length}`); }
   return Number((await pool.query(`SELECT COUNT(*)::int AS count FROM events WHERE ${where.join(" AND ")}`, params)).rows[0]?.count || 0);
@@ -2503,7 +2525,7 @@ function comparable(value) { return value == null ? null : value instanceof Date
 export async function reconcileSourceObservation(observation, { dryRun = false, jobId = null, actor = "automatic" } = {}) {
   const source = String(observation?.source || "");
   const externalId = String(observation?.externalId || "");
-  if (source === 'stredocesky' && centralFromEsp()) return { found: false, updated: false, unchanged: true, changedFields: [], authority: 'esp' };
+  if (await espManagesRegion(source)) return { found: false, updated: false, unchanged: true, changedFields: [], authority: 'esp' };
 
   if (!source || !externalId) throw new Error("invalid_reconciliation_identity");
   const client = await pool.connect();
@@ -2623,7 +2645,7 @@ export async function reconcileSourceObservation(observation, { dryRun = false, 
 }
 
 export async function recordReconciliationFailure({ source, externalId, category, permanent = false }) {
-  if (source === 'stredocesky' && centralFromEsp()) return;
+  if (await espManagesRegion(source)) return;
   const result = await pool.query(`UPDATE events SET last_source_check_at=NOW(),reconciliation_attempts=reconciliation_attempts+1,reconciliation_error=$3,source_record_unavailable=$4 WHERE source=$1 AND external_id=$2 RETURNING id`, [source,externalId,String(category || "source_error").slice(0,120),permanent === true]);
   return result.rowCount > 0;
 }

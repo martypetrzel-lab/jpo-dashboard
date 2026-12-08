@@ -30,3 +30,24 @@ test("responsive UI uses mobile cards, accessible targets and reduced motion",()
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(html,/aria-label="Zapnout celou obrazovku"/);
 });
+
+test("regional lists render only their own rows and keep manual entries in the right region", async ()=>{
+  await import("../public/event-utils.js");
+  const rows=[
+    { id:"stc", source:"stredocesky" },
+    { id:"pak", source:"pardubicky" },
+    { id:"pra", source:"praha" },
+    { id:"manual-pra", source:"manual", event_region:"Hlavní město Praha" },
+    { id:"manual-unknown", source:"manual" },
+  ];
+  assert.deepEqual(FireWatchData.eventsForRegion(rows,"stredocesky").map(x=>x.id),["stc"]);
+  assert.deepEqual(FireWatchData.eventsForRegion(rows,"pardubicky").map(x=>x.id),["pak"]);
+  assert.deepEqual(FireWatchData.eventsForRegion(rows,"praha").map(x=>x.id),["pra","manual-pra"]);
+  assert.match(app,/sortEvents\(rows,/);
+  assert.match(app,/const major = rows.filter\(isMajorEventItem\)/);
+  assert.match(app,/tr.dataset.eventId = String\(it.id\)/);
+  for (const region of ["stredocesky","pardubicky","praha"]) {
+    assert.equal((html.match(new RegExp(`data-event-region="${region}"`,"g"))||[]).length,2);
+  }
+  assert.match(html,/id="eventsTableCountInfo"[^>]+aria-live="polite"/);
+});
