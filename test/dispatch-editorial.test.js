@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {app} from '../server.js';
-import {collectEditorialLinks,draftFromArticle,linkForPublication,parseStoryMedia,ensureEditorialSchema,makeDispatchEditorial} from '../dispatch-editorial.js';
+import {collectEditorialLinks,draftFromArticle,linkForPublication,parseStoryMedia,findEditorialReferences,ensureEditorialSchema,makeDispatchEditorial} from '../dispatch-editorial.js';
 
 const url='https://hzscr.gov.cz/stredocesky-kraj/pozar-haly-v-osove-test';
 const city={city_text:'Osov',event_type:'fire',occurred_at:'2026-12-07T23:15:00Z'};
@@ -15,7 +15,7 @@ test('requires a central HZS article matching date, municipality and type; local
   const draft=draftFromArticle(city,url,article());
   assert.equal(draft.title,'Požár · Osov');
   assert.match(draft.text,/lokalizaci/);
-  assert.match(draft.text,/Neznamená to ukončení/);
+  assert.match(draft.text,/neznamená ukončení/);
   assert.doesNotMatch(draft.text,/likvidaci/);
   assert.equal(draftFromArticle(city,url,article('Dne 7. prosince 2026 došlo k požáru v obci Osov.')),null);
   assert.equal(draftFromArticle(city,url,article('Dne 8. prosince 2026 došlo k požáru v obci Kladno.')),null);
@@ -84,12 +84,71 @@ test('public endpoint only sees approved revisions; duplicates and non-pilot reg
     assert.ok(await service.publish('central',{...update.draft,revision:update.revision,reviewed:true}));
     assert.equal((await service.listPublic())[0].published.length,2);
     await db.exec(`INSERT INTO events SELECT 'competing',source,city_text,district_text,event_type,is_jpo_event,source_kind,verified_alarm_level,first_seen_at,registered_at,reported_at,start_time_source,start_time_iso,status_text FROM events WHERE id='central'`);
-    assert.deepEqual(await service.research('central'),{found:false,ambiguous:true});
+    assert.deepEqual(await service.research('central'),{found:false,ambiguous:true,draft:null,revision:null,references:null});
     assert.equal((await service.listAdmin('central'))[0].draft,null);
     assert.equal((await service.listPublic())[0].published.length,2);
     assert.ok(await service.withdraw('central'));assert.deepEqual(await service.listPublic(),[]);
     assert.deepEqual((await db.query("SELECT * FROM events WHERE id<>'competing' ORDER BY id")).rows,before);
   }finally{await db.close();}
+});
+test('scheduler posts only a new verified unambiguous story to the web; a withdrawn story stays hidden',async()=>{
+  const db=new PGlite(),sourceReads=[];
+  const now=new Date();
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  const [y,m,d]=day.split('-').map(Number);
+  const months='ledna února března dubna května června července srpna září října listopadu prosince'.split(' ');
+  try{
+    await db.exec(`CREATE TABLE events (
+      id text PRIMARY KEY, source text, city_text text, district_text text, event_type text,
+      is_jpo_event bool, source_kind text, verified_alarm_level int, first_seen_at timestamptz,
+      registered_at timestamptz, reported_at text, start_time_source text, start_time_iso text, status_text text);
+      INSERT INTO events VALUES
+        ('new','stredocesky','Osov','Beroun','fire',true,'esp',3,NOW(),null,null,null,null,'ACTIVE'),
+        ('unverified','stredocesky','Kladno','Kladno','fire',true,'esp',null,NOW(),null,null,null,null,'ACTIVE'),
+        ('past','stredocesky','Neveklov','Benešov','fire',true,'esp',2,NOW()-INTERVAL '1 day',null,null,null,null,'ACTIVE');`);
+    await ensureEditorialSchema(db);
+    const dated=article('Dne '+d+'. '+months[m-1]+' '+y+' bylo přijato oznámení o požáru haly v obci Osov.', 'Ve 21:00 se hasičům podařilo požár lokalizovat.')
+      .replace('<section','<figure><img src="/images/stredocesky-kraj/pozar-haly-osov"></figure><section');
+    const fetcher=async(req)=>{
+      sourceReads.push(req);
+      return new Response(req===url?dated:index,{headers:{'content-type':'text/html'}});
+    };
+    const manualService=makeDispatchEditorial(db,{fetcher});
+    await manualService.research('new');
+    assert.deepEqual(await manualService.listPublic(),[]);
+    // Recheck on scheduler, irrespective of the manual draft from before enabling it.
+    await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
+    const service=makeDispatchEditorial(db,{fetcher,autoFrom:new Date(now.getTime()-60000).toISOString()});
+    const result=await service.run();
+    assert.equal(result.web_published,1);
+    assert.deepEqual((await service.listPublic()).map(row=>row.event_id),['new']);
+    const [post]=(await service.listPublic())[0].published;
+    assert.equal(post.url,url);
+    assert.match(post.text,/21:00/);
+    assert.equal(post.media.mode,'link');
+    assert.equal(post.media.image,undefined);
+    assert.equal(sourceReads.every(u=>new URL(u).hostname==='hzscr.gov.cz'),true);
+    await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
+    assert.equal((await service.run()).web_published,0);
+    assert.equal((await service.listPublic())[0].published.length,1);
+    assert.ok(await service.withdraw('new'));
+    await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
+    assert.equal((await service.run()).web_published,0);
+    assert.deepEqual(await service.listPublic(),[]);
+    assert.equal((await db.query("SELECT status_text FROM events WHERE id='new'")).rows[0].status_text,'ACTIVE');
+  }finally{await db.close();}
+});
+test('extra news are bounded original links matching place, title and date; never imported as copy',()=>{
+  const valid='https://www.irozhlas.cz/zpravy-domov/pozar-haly-v-osove_2612080836_test';
+  const when='Tue, 08 Dec 2026 08:36:00 +0100';
+  const item=(t,l,d=when)=>'<item><title>'+t+'</title><link>'+l+'</link><pubDate>'+d+'</pubDate></item>';
+  const entries=item('Požár haly v Osově',valid)+item('Požár haly v Osově','https://bad.test/zpravy-domov/pozar-haly-v-osove')+
+    item('Požár jiného dne v Osově',valid+'old','Mon, 07 Dec 2026 08:36:00 +0100')+item('Výstava v Osově',valid+'exhibit');
+  assert.deepEqual(findEditorialReferences(city,'radio','<rss><channel>'+entries+'</channel></rss>'),
+    [{title:'Požár haly v Osově',url:valid,source:'iROZHLAS',date:'2026-12-08'}]);
+  const unit='<div class="news-list__content"><time datetime="2026-12-08"></time><h2 class="news-list__title"><a href="/cs/aktuality/pozar-haly-v-nehvizdech">Požár haly v Nehvizdech</a></h2></div>';
+  assert.equal(findEditorialReferences({...city,city_text:'Nehvizdy'},'sdh',unit)[0].source,'SDH Nehvizdy');
+  assert.deepEqual(findEditorialReferences(city,'sdh',unit),[]);
 });
 test('actual HTTP routes reject anonymous editorial reads and mutations, and new view is served',async()=>{
   const server=app.listen(0,'127.0.0.1');

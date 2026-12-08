@@ -105,6 +105,14 @@
     });
     card.append(run,feedback);
     if(row.draft)card.append(link(row.draft.url,'HZS: '+row.draft.headline,true));
+    if(row.references_found?.length){
+      const refs=el('details');refs.append(el('summary','Další nalezené články (ke kontrole)'));
+      const items=el('ul');
+      for(const ref of row.references_found){
+        const li=el('li');li.append(link(ref.url,ref.source+': '+ref.title,true));items.append(li);
+      }
+      refs.append(items);card.append(refs);
+    }
     if(row.published.length){
       card.append(link(storyUrl(row.id),'Otevřít zveřejněnou zprávu'));
       const hide=btn('Stáhnout z webu',async()=>{

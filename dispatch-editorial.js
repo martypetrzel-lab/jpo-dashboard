@@ -1,8 +1,13 @@
 import { parse } from 'node-html-parser';
 import { createHash } from 'node:crypto';
+import { XMLParser } from 'fast-xml-parser';
 
 const origin = 'https://hzscr.gov.cz';
 const listing = origin + '/stredocesky-kraj/zpravodajstvi';
+const osovPilot = 'RSS_FEED_208299';
+const osovArticle = origin + '/stredocesky-kraj/pozar-prumyslove-haly-v-osove-na-berounsku-si-vyzadal-vyhlaseni-tretiho-stupne-pozarniho-poplachu-2';
+// Future verified incidents only, with the single agreed Osov pilot as an exception.
+export const EDITORIAL_WEB_ROLLOUT='2026-12-08T09:08:24Z';
 const eligible = "source='stredocesky' AND is_jpo_event IS DISTINCT FROM false AND source_kind IS DISTINCT FROM 'manual'";
 const eventDate = "COALESCE(CASE WHEN start_time_source IN ('manual','explicit','rss_description','esp') THEN NULLIF(start_time_iso,'')::timestamptz END,NULLIF(reported_at,'')::timestamptz,registered_at,first_seen_at)";
 const fields = 'id,city_text,district_text,event_type,verified_alarm_level,' + eventDate + ' AS occurred_at';
@@ -87,22 +92,72 @@ export function draftFromArticle(event,url,html) {
   const title=(types[event.event_type]||'Zásah')+' · '+clean(event.city_text).slice(0,100);
   const paragraphs=body.querySelectorAll('p').map(p=>norm(p.text));
   const located=paragraphs.some(p=>/\b(?:podarilo(?: se hasicum)? pozar lokalizovat|pozar (?:se podarilo lokalizovat|byl lokalizovan)|podarilo se (?:hasicum )?lokalizovat pozar)\b/.test(p));
+  const localizedAt=located?paragraphs.filter(p=>/poz[áa]r lokalizovat|lokalizovat pozar/.test(p))
+    .map(p=>p.match(/^(?:v|ve) ([01]?\d|2[0-3]):([0-5]\d)\b/)?.[0]?.replace(/^v(?:e)? /,'')).find(Boolean):null;
   const roof=paragraphs.some(p=>/\b(?:doslo (?:take )?k propadu strechy|strecha (?:se propadla|zritila se))\b/.test(p));
   const extinguished=paragraphs.some(p=>/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru)\b/.test(p));
   const when=sourceDay(lead).split('-').reverse().map(Number).join('. ');
   const intro=event.event_type==='fire' ? 'Hasiči '+when+' zasahovali u požáru v obci '+clean(event.city_text)+'.' : 'HZS potvrdil zásah ze dne '+when+' v obci '+clean(event.city_text)+'.';
   const text=[intro,
     roof?'Podle HZS se propadla střecha objektu.':'',
-    located?'HZS potvrdil lokalizaci požáru. Neznamená to ukončení zásahu.':'',
+    located?(localizedAt?'HZS potvrdil lokalizaci požáru v '+localizedAt+'.':'HZS potvrdil lokalizaci požáru.')+(!extinguished?' Lokalizace neznamená ukončení zásahu.':''):'',
     extinguished?'HZS oznámil likvidaci požáru.':''].filter(Boolean).join(' ');
   const image=officialPhotoUrl(heading.parentNode?.parentNode?.querySelector('figure img[src]')?.getAttribute('src'));
   return {title,text,url:officialUrl(url),label:'HZS Středočeského kraje',headline:clean(heading.text).slice(0,220),
     ...(image?{media:{mode:'link',source:officialUrl(url),credit:'HZS Středočeského kraje',image}}:{})};
 }
 
-async function download(url,fetcher) {
-  const result=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/html','User-Agent':'FireWatchCZ editorial pilot (+https://firewatchcz.cz/)'}});
-  if(!result.ok || !result.body || !result.headers.get('content-type')?.includes('text/html')) throw new Error('editorial_source_unavailable');
+const supplementalSources = {
+  radio:{url:'https://www.irozhlas.cz/rss/irozhlas/section/zpravy-domov',label:'iROZHLAS',path:/^\/zpravy-domov\/[a-z\d_-]+$/},
+  kuryr:{url:'https://ikuryr.nehvizdy.cz/feed/',label:'Nehvizdský iKurýr',path:/^\/[a-z\d-]+\/[a-z\d-]+\/\d+\/$/},
+  sdh:{url:'https://sdhnehvizdy.hasicovo.cz/',label:'SDH Nehvizdy',path:/^\/cs\/aktuality\/[a-z\d-]+$/},
+  hasicovo:{url:'https://sdhnehvizdy.hasicovo.cz/',label:'Hasičovo.cz',origin:'https://www.hasicovo.cz',path:/^\/cs\/zpravy\/[a-z\d-]+$/}
+};
+const editorialXml = new XMLParser({ignoreAttributes:true,processEntities:false});
+function nextDay(day){
+  if(!day)return '';
+  const next=new Date(day+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);return next.toISOString().slice(0,10);
+}
+export function findEditorialReferences(event,kind,payload) {
+  const config=supplementalSources[kind];
+  if(!config || !Object.hasOwn(supplementalSources,kind))return [];
+  const day=dayOf(event.occurred_at);
+  if(!day || !cues[event.event_type])return [];
+  let entries=[];
+  if(kind==='radio'||kind==='kuryr'){
+    if(/<!DOCTYPE|<!ENTITY/i.test(payload))return [];
+    const items=editorialXml.parse(payload)?.rss?.channel?.item;
+    entries=(Array.isArray(items)?items:items?[items]:[]).slice(0,45).map(item=>({
+      title:clean(item?.title),url:clean(item?.link),date:dayOf(clean(item?.pubDate))
+    }));
+  }else{
+    const doc=parse(payload);
+    const cards=kind==='sdh'?doc.querySelectorAll('.news-list__content'):doc.querySelectorAll('.highlighted-articles__link');
+    entries=cards.slice(0,20).map(card=>{
+      const a=kind==='sdh'?card.querySelector('.news-list__title a[href]'):card;
+      const title=kind==='sdh'?a?.text:card.querySelector('.highlighted-articles__name')?.text;
+      return {title:clean(title),url:a?.getAttribute('href'),date:card.querySelector('time')?.getAttribute('datetime')};
+    });
+  }
+  const base=config.origin||new URL(config.url).origin,limit=nextDay(day),found=[];
+  for(const entry of entries){
+    if(!entry.url || !entry.title || entry.title.length>250 || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+      || entry.date<day || entry.date>limit || !cues[event.event_type].test(norm(entry.title)) || !placeMatch(event.city_text,entry.title))continue;
+    try{
+      const url=new URL(entry.url,base);
+      if(url.origin!==base||url.username||url.password||!config.path.test(url.pathname))continue;
+      const cleanUrl=base+url.pathname;
+      if(found.some(item=>item.url===cleanUrl))continue;
+      found.push({title:entry.title,source:config.label,url:cleanUrl,date:entry.date});
+      if(found.length===2)break;
+    } catch {}
+  }
+  return found;
+}
+
+async function download(url,fetcher,xml=false) {
+  const result=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:xml?'application/rss+xml, application/xml, text/xml':'text/html','User-Agent':'FireWatchCZ editorial pilot (+https://firewatchcz.cz/)'}});
+  if(!result.ok || !result.body || !(xml?/\bxml\b/:/text\/html/).test(result.headers.get('content-type')||'')) throw new Error('editorial_source_unavailable');
   const decoder=new TextDecoder();let size=0,html='';
   for await(const part of result.body){
     size+=part.byteLength;
@@ -122,10 +177,28 @@ export async function ensureEditorialSchema(db){
     published jsonb NOT NULL DEFAULT '[]'::jsonb,
     published_at timestamptz
   )`);
+  await db.query("ALTER TABLE dispatch_editorial ADD COLUMN IF NOT EXISTS auto_blocked boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS references_found jsonb NOT NULL DEFAULT '[]'::jsonb");
 }
-export function makeDispatchEditorial(db,{fetcher=fetch}={}){
+export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=false,extraSources=false}={}){
   const inflight=new Map();
   let cached=null,expires=0,cycleRunning=false;
+  const extraCache=new Map();
+  async function getExtra(event){
+    if(!extraSources)return null;
+    const local=norm(event.city_text)==='nehvizdy';
+    const kinds=local?['radio','hasicovo','sdh','kuryr']:['radio','hasicovo'];
+    const results=await Promise.all(kinds.map(async kind=>{
+      const config=supplementalSources[kind];
+      let entry=extraCache.get(config.url);
+      if(!entry||entry.until<Date.now()){
+        entry={until:Date.now()+15*60000,promise:download(config.url,fetcher,kind==='radio'||kind==='kuryr').catch(()=>null)};
+        extraCache.set(config.url,entry);
+      }
+      const payload=await entry.promise;
+      return payload?findEditorialReferences(event,kind,payload):null;
+    }));
+    return results.some(Array.isArray)?results.flatMap(x=>x||[]).slice(0,8):null;
+  }
   async function getListing(){
     if(!cached || Date.now()>expires){
       expires=Date.now()+5*60000;
@@ -139,6 +212,7 @@ export function makeDispatchEditorial(db,{fetcher=fetch}={}){
     const job=(async()=>{
       const rows=(await db.query('SELECT '+fields+' FROM events WHERE '+eligible+' AND id=$1',[id])).rows;
       const event=rows[0];if(!event)return null;
+      const extra=getExtra(event).catch(()=>null);
       const html=await getListing();
       const matches=[];
       for(const url of collectEditorialLinks(html,event)){
@@ -158,30 +232,54 @@ export function makeDispatchEditorial(db,{fetcher=fetch}={}){
         draft=CASE WHEN $4::boolean THEN NULL ELSE COALESCE(EXCLUDED.draft,dispatch_editorial.draft) END,
         revision=CASE WHEN $4::boolean THEN NULL ELSE COALESCE(EXCLUDED.revision,dispatch_editorial.revision) END`,
         [id,draft&&JSON.stringify(draft),revision,matches.length>1||competing]);
-      return {found:!!draft,ambiguous:matches.length>1||competing};
+      const references=await extra;
+      if(references)await db.query('UPDATE dispatch_editorial SET references_found=$2::jsonb WHERE event_id=$1',[id,JSON.stringify(references)]);
+      return {found:!!draft,ambiguous:matches.length>1||competing,draft,revision,references};
     })().finally(()=>inflight.delete(id));
     inflight.set(id,job);
     return job;
   }
-  async function run(){
+  async function publishOfficial(id,result){
+    if(!autoFrom||!result?.found||!result.revision||!officialUrl(result.draft.url))return false;
+    const draft=result.draft;
+    const isPilot=allowOsov&&id===osovPilot&&draft.url===osovArticle;
+    if(id===osovPilot&&!isPilot)return false;
+    if(!draft.title || draft.text.length<10 || draft.text.length>1400 || draft.title.length>120)return false;
+    const media=parseStoryMedia(draft.media);
+    // Research only proposes a link. The automatic path can never embed a photo.
+    if(!media||media.mode==='photo')return false;
+    const {rows}=await db.query(`UPDATE dispatch_editorial ed
+      SET published=jsonb_build_array(jsonb_build_object('title',$3::text,'text',$4::text,
+        'url',$5::text,'media',$6::jsonb,'at',NOW())),published_at=NOW(),approved_revision=ed.revision
+      FROM events e WHERE e.id=ed.event_id AND e.id=$1 AND ${eligible}
+       AND e.verified_alarm_level IN (2,3,4) AND NOT ed.auto_blocked AND ed.published_at IS NULL
+       AND jsonb_array_length(ed.published)=0 AND ed.revision=$2 AND ed.draft->>'url'=$5
+       AND e.first_seen_at>NOW()-INTERVAL '3 days' AND (e.first_seen_at >= $7::timestamptz OR $8::boolean)
+      RETURNING ed.event_id`,[id,result.revision,draft.title,draft.text,draft.url,JSON.stringify(media),autoFrom,isPilot]);
+    return rows.length===1;
+  }
+  async function run({startup=false}={}){
     if(cycleRunning)return;
     cycleRunning=true;
     try{
       const {rows}=await db.query(`SELECT e.id FROM events e LEFT JOIN dispatch_editorial ed ON e.id=ed.event_id
-       WHERE ${eligible} AND e.verified_alarm_level IN (2,3,4)
+       WHERE ${eligible} AND (e.verified_alarm_level IN (2,3,4) OR ($3::boolean AND e.city_text='Nehvizdy' AND e.event_type='fire'
+        AND e.first_seen_at>NOW()-INTERVAL '2 days'))
         AND e.first_seen_at>NOW()-INTERVAL '7 days'
-        AND (ed.checked_at IS NULL OR ed.checked_at<NOW()-INTERVAL '20 minutes')
-       ORDER BY ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`);
-      let checked=0,drafts=0,ambiguous=0,source_errors=0;
+        AND (ed.checked_at IS NULL OR ed.checked_at<NOW()-INTERVAL '20 minutes' OR
+          ($1::boolean AND e.id=$2 AND ed.published_at IS NULL AND NOT COALESCE(ed.auto_blocked,false)))
+       ORDER BY CASE WHEN $1::boolean AND e.id=$2 THEN 0 WHEN e.verified_alarm_level IN (2,3,4) THEN 1 ELSE 2 END,
+         ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`,[startup&&!!autoFrom&&allowOsov,osovPilot,extraSources]);
+      let checked=0,drafts=0,ambiguous=0,source_errors=0,web_published=0;
       for(const {id} of rows){
-        try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);}}
+        try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);if(await publishOfficial(id,result))web_published++;}}
         catch{source_errors++;}
       }
-      return {checked,drafts,ambiguous,source_errors};
+      return {checked,drafts,ambiguous,source_errors,web_published};
     }finally{cycleRunning=false;}
   }
   async function listAdmin(term=''){
-    const {rows}=await db.query(`SELECT ${fields},ed.checked_at,ed.draft,ed.revision,ed.approved_revision,
+    const {rows}=await db.query(`SELECT ${fields},ed.checked_at,ed.draft,ed.revision,ed.approved_revision,ed.references_found,
       COALESCE(ed.published,'[]'::jsonb) AS published
       FROM events LEFT JOIN dispatch_editorial ed ON events.id=ed.event_id WHERE ${eligible}
        AND (($1='' AND (verified_alarm_level IN (2,3,4) AND first_seen_at>NOW()-INTERVAL '14 days' OR ed.event_id IS NOT NULL))
@@ -215,7 +313,7 @@ export function makeDispatchEditorial(db,{fetcher=fetch}={}){
       RETURNING event_id`,[id,title,text,url,revision,JSON.stringify(picture)])).rows[0]??null;
   }
   async function withdraw(id){
-    return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL
+    return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL,auto_blocked=true
       WHERE event_id=$1 AND published_at IS NOT NULL RETURNING event_id`,[id])).rows[0]??null;
   }
   return {research, run, listAdmin,listPublic,publish,withdraw};
