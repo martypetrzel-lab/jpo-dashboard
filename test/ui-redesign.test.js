@@ -51,3 +51,27 @@ test("regional lists render only their own rows and keep manual entries in the r
   }
   assert.match(html,/id="eventsTableCountInfo"[^>]+aria-live="polite"/);
 });
+
+test("map offers a live mode, date navigation, shared filters and incident details",()=>{
+  for (const id of ["mapDayPrevious","mapDayPicker","mapDayNext","mapDayLive","mapTypeFilter","mapRegionFilter","mapStatusFilter","mapIncidentsList","mapCoverageNote"])
+    assert.match(html,new RegExp(`id="${id}"`));
+  assert.match(app,/mapEventsById\.set\(String\(event\.id\),\{marker,layer\}\)/);
+  assert.match(app,/marker\.openPopup\(\)/);
+  assert.match(app,/class="btn eventDetailBtn mapIncidentDetail"/);
+  assert.match(app,/fetch\("\/api\/regions"/);
+  assert.match(app,/ne úplný seznam výjezdů HZS/);
+  assert.match(app,/Zdroj zveřejňuje jen ukončené zásahy/);
+  assert.match(app,/Čeká na první přenos z ESP/);
+  assert.match(app,/last_success_at/);
+});
+
+test("map date stepping uses calendar days across month, DST and year boundaries",async ()=>{
+  await import("../public/event-utils.js");
+  const shift=FireWatchData.calendarDayOffset;
+  assert.equal(shift("2026-03-29",1),"2026-03-30");
+  assert.equal(shift("2026-10-25",-1),"2026-10-24");
+  assert.equal(shift("2026-01-01",-1),"2025-12-31");
+  assert.equal(shift("2024-02-29",1),"2024-03-01");
+  assert.equal(shift("2026-02-29",1),"");
+  assert.equal(shift("2026-02-01",Infinity),"");
+});

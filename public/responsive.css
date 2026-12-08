@@ -67,3 +67,52 @@
 @media (max-width:480px) {
   .eventRegionButtons button { flex:1 1 124px; }
 }
+
+/* Map workbench: a large, focused map next to the exact events it renders. */
+.mapVisuallyHidden { position:absolute; inline-size:1px; block-size:1px; padding:0; margin:-1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; border:0; }
+.mapWorkbenchControls { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:flex-end; padding:10px 0 14px; }
+.mapDayControls,.mapDataFilters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; min-inline-size:0; }
+.mapDayControls > *, .mapDataFilters select { min-block-size:44px; }
+.mapDayControls .btn { min-inline-size:44px; }
+.mapDayControls [type=date] { inline-size:clamp(124px,18vw,164px); max-inline-size:100%; min-inline-size:0; padding-inline:8px; background:var(--fw-panel); color:var(--fw-text); color-scheme:dark; }
+.mapLiveMode[aria-pressed=true] { border-color:#53c492; background:#162b25; color:#97f0bf; }
+.mapDataFilters { flex:1 1 270px; }
+.mapDataFilters label { display:grid; gap:4px; flex:1 1 108px; min-inline-size:0; color:var(--fw-muted); font-size:12px; }
+.mapDataFilters select { inline-size:100%; min-inline-size:0; }
+.mapWorkbench { display:grid; gap:12px; grid-template-columns:minmax(0, 1fr) minmax(260px, 30%); align-items:stretch; }
+#mapCard .mapWorkbench #map { inline-size:100%; block-size:460px; min-block-size:0; scroll-margin-block-start:12px; }
+body[data-workspace="map"] #mapCard .mapWorkbench #map { block-size:clamp(460px,68vh,750px); }
+.mapIncidentsPane { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:4px; min-inline-size:0; min-block-size:0; border:1px solid var(--fw-line); background:var(--fw-panel); border-radius:12px; overflow:hidden; contain:size; }
+.mapIncidentsPane > header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:11px 12px 5px; }
+.mapIncidentsPane > header h3 { margin:0; font-size:15px; }
+#mapIncidentsCount { color:var(--fw-muted); white-space:nowrap; font-size:12px; }
+.mapIncidentsList { list-style:none; margin:0; padding:0 6px 6px; overflow:auto; overscroll-behavior:contain; }
+.mapIncident { display:flex; align-items:center; gap:6px; justify-content:space-between; padding:6px; border-bottom:1px solid var(--fw-line); border-inline-start:2px solid transparent; }
+.mapIncident:last-child { border-bottom-color:transparent; }
+.mapIncidentActive { border-inline-start-color:#53c492; }
+.mapIncidentSelected { background:var(--fw-panel-raised); }
+.mapIncidentBody { display:flex; align-items:flex-start; gap:6px; flex:1; min-inline-size:0; }
+.mapIncidentBody > div { min-inline-size:0; }
+.mapIncidentIcon { padding-block-start:4px; }
+.mapIncidentTitle { display:block; font-size:13px; font-weight:700; color:var(--fw-text); text-align:left; overflow-wrap:anywhere; }
+button.mapIncidentTitle { cursor:pointer; padding:3px 0; border:0; background:none; box-shadow:none; min-block-size:30px; text-decoration:underline; text-underline-offset:2px; }
+.mapIncident small { display:block; font-size:11px; color:var(--fw-muted); overflow-wrap:anywhere; }
+.mapIncidentDetail { white-space:nowrap; padding-inline:8px; min-inline-size:0; min-block-size:36px; }
+.mapIncidentsEmpty { padding:12px; }
+.mapMoreIncidents { margin:0 8px 8px; min-block-size:44px; }
+.mapMoreIncidents[hidden] { display:none !important; }
+@media (max-width:1050px) {
+  .mapWorkbench { grid-template-columns:minmax(0,1fr) minmax(230px,32%); }
+}
+@media (max-width:760px) {
+  .mapWorkbench { grid-template-columns:minmax(0,1fr); }
+  #mapCard .mapWorkbench #map, body[data-workspace="map"] #mapCard .mapWorkbench #map { block-size:clamp(300px,54svh,510px); }
+  .mapIncidentsPane { contain:none; }
+  .mapIncidentsList { max-block-size:460px; }
+  .mapDayControls > *, .mapDataFilters select { font-size:16px; }
+  .mapIncidentDetail { min-block-size:44px; }
+}
+
+.mapCoverageNote { margin:0 0 8px; }
+.mapIncidentGroup { position:sticky; inset-block-start:0; z-index:1; padding:7px 8px; background:var(--fw-panel-raised); color:var(--fw-text); font-size:12px; font-weight:700; }
+.mapIncidentGroup:not(:first-child) { margin-block-start:8px; }

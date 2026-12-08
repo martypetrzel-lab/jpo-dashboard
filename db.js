@@ -869,6 +869,7 @@ export async function autoCloseStaleOpenEvents({ staleMinutes = 20, limit = 200 
         AND COALESCE(source_kind, 'esp') = 'esp'
         AND source IS DISTINCT FROM 'pardubicky'
         AND source IS DISTINCT FROM 'praha'
+        AND source_note IS DISTINCT FROM 'regional_public_dispatch'
         AND esp_observed_at IS NULL
         AND ($4::boolean=FALSE OR source IS DISTINCT FROM 'stredocesky')
         AND status_source IS DISTINCT FROM 'explicit_open'
@@ -1284,7 +1285,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
-const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source IS DISTINCT FROM 'pardubicky' OR normalized_status IS DISTINCT FROM 'unknown')";
+const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch') OR normalized_status IS DISTINCT FROM 'unknown')";
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.

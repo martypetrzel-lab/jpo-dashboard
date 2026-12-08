@@ -19,6 +19,11 @@ export function eventLocation(event = {}) {
     const district=normalizeDistrict(event.district || event.district_text || '');
     return {source:'pardubicky',municipality,detail:normalizeName(detail)===normalizeName(municipality)?'':detail,locality,district,state:'Pardubický kraj',country:'Česko'};
   }
+  if (event.source && !['stredocesky','manual','unknown'].includes(event.source) && (event.event_region || event.region)) {
+    const municipality=String(event.cityText || event.city_text || '').trim();
+    return {source:event.source,municipality,detail:String(event.place_text || '').trim(),locality:String(event.city_part || '').trim(),
+      district:normalizeDistrict(event.district_text),state:event.event_region || event.region,country:'Česko'};
+  }
   const lines = String(event.descriptionRaw || event.description_raw || '').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,' ').split(/[\r\n]+/).map(s=>s.trim()).filter(Boolean);
   const district = normalizeDistrict(event.district_text || lines.find(s=>/^okres\s+/i.test(s)) || '');
   const places = lines.filter(s=>! /^(stav\s*:|ukon(?:čení|ceni)\s*:|okres\s+)/i.test(s));

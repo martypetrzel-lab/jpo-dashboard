@@ -35,7 +35,12 @@
       return aliases[region]?.includes(label) ?? false;
     });
   }
-  function stateUnconfirmed(event) {return event?.reconciliation_error === 'esp_rss_missing' || (event?.source==='pardubicky' && event.normalized_status==='unknown' && !event.manual_status_override);}
+  function stateUnconfirmed(event) {
+    return !!event && !event.manual_status_override &&
+      (event.reconciliation_error === 'esp_rss_missing' ||
+       event.reconciliation_error === 'regional_snapshot_missing' ||
+       event.normalized_status === 'unknown');
+  }
   function isActive(event) {return !!event && !event.is_closed && !stateUnconfirmed(event);}
   function sortEvents(items, order = 'active') {
     const time = row => {const t = Date.parse(row.start_time_iso || row.pub_date || '');return Number.isFinite(t) ? t : 0;};
@@ -152,6 +157,14 @@
     if (attempt >= 6 || [1008,4001,4003].includes(closeCode)) return null;
     return Math.min(30000,1800 * 2 ** attempt);
   }
+  function calendarDayOffset(day, offset) {
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isSafeInteger(offset)) return '';
+    const utc = new Date(day + 'T12:00:00Z');
+    if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== day) return '';
+    utc.setUTCDate(utc.getUTCDate() + offset);
+    const result = Number.isFinite(utc.getTime()) ? utc.toISOString().slice(0, 10) : '';
+    return /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(result) ? result : '';
+  }
   function pragueInput(value) {
     if(!value)return '';const date=new Date(value);if(!Number.isFinite(date.getTime()))return '';
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date).map(p=>[p.type,p.value]));
@@ -164,5 +177,5 @@
     for(const offset of [120,60]){const date=new Date(wall-offset*60000);if(pragueInput(date.toISOString())===normalized)return date.toISOString();}
     return null;
   }
-  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,pardubickyOnScene,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
+  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,pardubickyOnScene,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,calendarDayOffset,pragueInput,pragueIso});
 })(globalThis);
