@@ -5,7 +5,7 @@ export const insideCz = (lat,lon) => lat != null && lon != null && Number.isFini
 export const insideStc = (lat,lon) => insideCz(lat,lon) && lat>=49.3 && lat<=50.71 && lon>=13.25 && lon<=15.65;
 export const insidePraha = (lat,lon) => insideCz(lat,lon) && lat>=49.94 && lat<=50.18 && lon>=14.22 && lon<=14.71;
 export const insidePardubicky = (lat,lon) => insideCz(lat,lon) && lat>=49.50 && lat<=50.22 && lon>=15.35 && lon<=16.87;
-const insideForContext=context=>context.source==='praha'?insidePraha:context.source==='pardubicky'?insidePardubicky:insideStc;
+const insideForContext=context=>context.source==='praha'?insidePraha:context.source==='pardubicky'?insidePardubicky:context.source==='stredocesky'?insideStc:insideCz;
 // v3 invalidates negative v2 results produced before Nominatim's `district`
 // address field was understood.
 export function cacheKey(context) {return ['v3',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
@@ -144,7 +144,7 @@ export function annotateEventGeo(event) {
   else if(!precision)reason='unverified_legacy';
   const reliable=inside(event.lat,event.lon) && !reason && !!ranks[precision];
   return {...event,district_text:context.district,geo_municipality:context.municipality,geo_locality:context.locality,geo_detail:context.detail,geo_precision:precision || 'failed',geo_reliable:reliable,geo_failure_reason:reason,
-    geo_label:reliable ? (precision==='district'?'Přibližná poloha – městská část':precision==='municipality'?'Přibližná poloha – střed obce':precision==='locality'?'Přibližná poloha – část obce':precision==='manual'?'Ručně určená poloha':'Přesná poloha') : 'Poloha na mapě nebyla spolehlivě určena.'};
+    geo_label:reliable ? (precision==='district'?'Přibližná poloha – městská část':precision==='municipality'?'Přibližná poloha – střed obce':precision==='locality'?'Přibližná poloha – část obce':precision==='manual'?'Ručně určená poloha':event.geo_source==='regional_public_source'?'Poloha zveřejněná zdrojem':'Přesná poloha') : 'Poloha na mapě nebyla spolehlivě určena.'};
 }
 export function diagnoseCoordinates(events) {
   const groups=new Map();

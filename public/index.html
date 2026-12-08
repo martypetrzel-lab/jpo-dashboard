@@ -22,7 +22,7 @@
 
   <link rel="stylesheet" href="interface.css" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=event-regions-1" />
+  <link rel="stylesheet" href="responsive.css?v=map-workbench-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -468,8 +468,35 @@
           <span class="legendItem">❓ jiné</span>
         </div>
       </div>
-      <div class="mapToolbar"><p id="mapDataSummary" aria-live="polite">Načítám polohy…</p><span class="mapLegendStates">● aktivní · zeslabené ukončené</span><button id="mapFitBtn" class="btn">Zobrazit všechny zásahy</button><button id="mapResetBtn" class="btn">Středočeský kraj</button></div>
-      <div id="map"></div>
+      <div class="mapWorkbenchControls">
+        <div class="mapDayControls" role="group" aria-label="Datum na mapě">
+          <button type="button" class="btn" id="mapDayPrevious" aria-label="Předchozí den">‹</button>
+          <label for="mapDayPicker" class="mapVisuallyHidden">Datum výjezdů</label>
+          <input type="date" id="mapDayPicker" />
+          <button type="button" class="btn" id="mapDayNext" aria-label="Následující den">›</button>
+          <button type="button" class="btn mapLiveMode" id="mapDayLive" aria-pressed="true"><span aria-hidden="true">●</span> Živě</button>
+        </div>
+        <div class="mapDataFilters">
+          <label>Typ výjezdu<select id="mapTypeFilter"></select></label>
+          <label>Kraj<select id="mapRegionFilter"></select></label>
+          <label>Stav<select id="mapStatusFilter"></select></label>
+        </div>
+      </div>
+      <div class="mapToolbar">
+        <p id="mapDataSummary" aria-live="polite">Načítám polohy…</p>
+        <span class="mapLegendStates">● aktivní · zeslabené ukončené či nepotvrzené</span>
+        <button id="mapFitBtn" class="btn" type="button">Přiblížit výjezdy</button>
+        <button id="mapResetBtn" class="btn" type="button">Celá ČR</button>
+      </div>
+      <p class="hint mapCoverageNote" id="mapCoverageNote" hidden></p>
+      <div class="mapWorkbench">
+        <div id="map" role="region" aria-label="Interaktivní mapa výjezdů"></div>
+        <section class="mapIncidentsPane" aria-labelledby="mapIncidentsTitle">
+          <header><h3 id="mapIncidentsTitle">Výjezdy ve výběru</h3><span id="mapIncidentsCount"></span></header>
+          <ul id="mapIncidentsList" class="mapIncidentsList"></ul>
+          <button type="button" class="btn mapMoreIncidents" id="mapMoreIncidents" hidden>Zobrazit další</button>
+        </section>
+      </div>
       <div class="mapDisclaimer">
         Stanice, trasy i pohyb vozidel jsou pouze orientační a simulované. Nejde o reálné sledování jednotek ani o neveřejná data.
       </div>

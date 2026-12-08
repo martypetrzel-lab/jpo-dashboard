@@ -3,6 +3,14 @@ import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
 import { regionalEspOnly, parseEspRegionFeed, buildEspPardubickyDetail } from './esp-regions.js';
 import { markCentralEspSnapshotAbsence, upsertEspEvent } from './esp-store.js';
+import { regionalDispatchSources, parseRegionalDispatchFeed } from './regional-public-feeds.js';
+import { saveRegionalDispatchSnapshot } from './regional-dispatch-store.js';
+const mapRegionDefinitions=Object.freeze({
+  stredocesky:{label:'Středočeský kraj',coverage:'dispatch',log:['esp32_firewatch_v1']},
+  praha:{label:'Praha',coverage:'selected',log:['esp_region_praha','github_actions_praha_atom']},
+  pardubicky:{label:'Pardubický kraj',coverage:'dispatch',log:['esp_region_pardubicky_detail','esp_region_pardubicky','github_actions_pardubicky_rss']},
+  ...Object.fromEntries(Object.entries(regionalDispatchSources).map(([id,source])=>[id,{...source,coverage:source.coverage||'dispatch',log:['esp_region_'+id]}])),
+});
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
 import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
 import {espManagesRegion,getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
@@ -327,7 +335,8 @@ function typeLabel(t) {
 function eventSourceLabel(event) {
   if (event?.source === "praha") return "Praha";
   if (event?.source === "pardubicky") return "Pardubický kraj";
-  return "Středočeský kraj";
+  if (event?.source && Object.hasOwn(mapRegionDefinitions,event.source)) return mapRegionDefinitions[event.source].label;
+  return event?.region || "Středočeský kraj";
 }
 
 function classifyType(title) {
@@ -526,7 +535,7 @@ function parseFilters(req) {
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   };
   const customInvalid = day === 'custom' && (!from || !to || from > to || (Date.parse(to)-Date.parse(from)) > 366*86400000);
-  if(types.length>10||types.some(value=>value.length>64)||city.length>120||!['all','open','closed'].includes(status)||!['all','today','yesterday','last7','last30','custom'].includes(day)||!validDate(from)||!validDate(to)||customInvalid||!['all','stredocesky','praha','pardubicky'].includes(source)|| (month && (!/^\d{4}-\d{2}$/.test(month)||Number(month.slice(5))<1||Number(month.slice(5))>12))) {const error=new Error('bad_filters');error.status=400;throw error;}
+  if(types.length>10||types.some(value=>value.length>64)||city.length>120||!['all','open','closed'].includes(status)||!['all','today','yesterday','last7','last30','custom'].includes(day)||!validDate(from)||!validDate(to)||customInvalid||(source!=='all' && !Object.hasOwn(mapRegionDefinitions,source))|| (month && (!/^\d{4}-\d{2}$/.test(month)||Number(month.slice(5))<1||Number(month.slice(5))>12))) {const error=new Error('bad_filters');error.status=400;throw error;}
   return { types, city, status, day, from, to, month, source };
 }
 
@@ -551,7 +560,7 @@ function exportFiltersLabel(filters) {
 
   const cityLabel = filters.city || "vše";
 
-  const sourceLabel = filters.source === 'praha' ? 'Praha' : filters.source === 'pardubicky' ? 'Pardubický kraj' : filters.source === 'stredocesky' ? 'Středočeský kraj' : 'vše';
+  const sourceLabel = (Object.hasOwn(mapRegionDefinitions,filters.source) ? mapRegionDefinitions[filters.source].label : 'vše');
   return `Den: ${dayLabel} | Typ: ${typeLabelText} | Město: ${cityLabel} | Stav: ${statusLabel} | Zdroj: ${sourceLabel}`;
 }
 
@@ -2950,6 +2959,18 @@ app.post('/api/ingest/esp/heartbeat', requireEspKey, safeRoute(async(req,res) =>
 const regionXml = express.text({type:['application/rss+xml','application/atom+xml','application/xml','text/xml','text/plain'],limit:'192kb'});
 app.post('/api/ingest/esp/feed/:region', requireEspKey, regionXml, safeRoute(async(req,res)=>{
   const region = req.params.region;
+  if (Object.hasOwn(regionalDispatchSources,region)) {
+    let rows;
+    try { rows=parseRegionalDispatchFeed(region,req.body); } catch { rows=null; }
+    if (!Array.isArray(rows) || rows.length>200)
+      return res.status(400).json({ok:false,error:'invalid_feed'});
+    const source='esp_region_'+region;
+    const counts=await saveRegionalDispatchSnapshot(region,regionalDispatchSources[region].label,rows);
+    await insertIngestLog({source,sourceKind:'esp',receivedCount:rows.length,acceptedCount:rows.length,
+      newCount:counts.inserted,updatedCount:counts.updated,unchangedCount:counts.unchanged,
+      ip:getClientIp(req),userAgent:req.get('user-agent') || null});
+    return res.json({ok:true,source,accepted:rows.length,...counts,feedHash:crypto.createHash('sha256').update(req.body).digest('hex')});
+  }
   if (!['pardubicky','praha'].includes(region)) return res.status(404).json({ok:false,error:'unknown_region'});
   let items;
   try { items = parseEspRegionFeed(region,req.body); } catch { items = null; }
@@ -3714,6 +3735,18 @@ app.get("/api/admin/visits/stats", requireAdmin, safeRoute(async (req, res) => {
   const last30 = sumDays(30);
 
   return res.json({ ok: true, today, last7, last30 });
+}));
+
+app.get('/api/regions', safeRoute(async(_req,res)=>{
+  const logs=[...new Set(Object.values(mapRegionDefinitions).flatMap(item=>item.log))];
+  const result=await pool.query(`SELECT source,MAX(created_at) AS time FROM ingest_log
+    WHERE source=ANY($1::text[]) AND (error_text IS NULL OR error_text='') GROUP BY source`,[logs]);
+  const seen=new Map(result.rows.map(row=>[row.source,new Date(row.time).getTime()]));
+  const regions=Object.entries(mapRegionDefinitions).map(([id,item])=>{
+    const latest=Math.max(...item.log.map(key=>seen.get(key)||0));
+    return {id,label:item.label,coverage:item.coverage,last_success_at:latest?new Date(latest).toISOString():null};
+  });
+  res.set('Cache-Control','public, max-age=30').json({ok:true,regions});
 }));
 
 // events (filters) + backfill coords + backfill duration

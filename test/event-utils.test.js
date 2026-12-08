@@ -29,3 +29,12 @@ test('reconnect backoff is bounded and permission failures never loop',()=>{asse
 test('manual date inputs use Prague independently of device zone and preserve seconds/DST',()=>{
  assert.equal(data.pragueInput('2026-09-17T10:15:47Z'),'2026-09-17T12:15:47');assert.equal(data.pragueIso('2026-09-17T12:15:47'),'2026-09-17T10:15:47.000Z');assert.equal(data.pragueIso('2026-01-17T12:15'),'2026-01-17T11:15:00.000Z');assert.equal(data.pragueIso('2026-03-29T02:30'),null);assert.equal(data.pragueIso('2026-02-30T10:00'),null);
 });
+
+test("regional events with a missing snapshot or unknown source state are not open",()=>{
+  for (const source of ["vysocina","ustecky","jihomoravsky","praha"]) {
+    assert.equal(data.stateUnconfirmed({source,normalized_status:"unknown"}),true);
+    assert.equal(data.isActive({source,normalized_status:"unknown",is_closed:false}),false);
+  }
+  assert.equal(data.isActive({source:"vysocina",reconciliation_error:"regional_snapshot_missing",is_closed:false}),false);
+  assert.equal(data.isActive({source:"vysocina",reconciliation_error:"regional_snapshot_missing",is_closed:false,manual_status_override:"active"}),true);
+});
