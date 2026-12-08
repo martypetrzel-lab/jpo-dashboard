@@ -27,7 +27,7 @@ test('regional reader accepts only official articles, not drills, editorials or 
   assert.deepEqual(hzsNewsCandidates(reg,list(path,'Rady, jak předejít požáru')),[]);
   const news=hzsNewsFromArticle(reg,source,article());
   assert.equal(news.title,'Požár v průmyslovém objektu · Testov');
-  assert.match(news.summary,/HZS potvrdil lokalizaci/);
+  assert.match(news.summary,/podařilo zastavit další šíření/);
   assert.match(news.summary,/účast 5 jednotek/);
   assert.doesNotMatch(JSON.stringify(news),/Tajná|pracovník|\b53\b/);
   assert.equal(hzsNewsFromArticle(reg,source,article({body:'Zásah byl reakcí na střelbu.'})),null);
@@ -43,12 +43,14 @@ test('worker reaches all 14 regional lists, stays independent of runs, dedupes a
   await once(server,'listening');
   t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await database.close();});
   const reads=new Set();let clock=Date.now();
+  const published=date();
+  let body='Požár byl lokalizován.';
   const fake=async(url,opt)=>{
     assert.equal(opt.redirect,'error');
     const region=[...hzsRegions.values()].find(s=>s.url===url);
     if(region){reads.add(region.id);return new Response(region.id===reg?list():'<main><h1>Zpravodajství</h1></main>',{headers:{'content-type':'text/html'}});}
     assert.equal(url,source);
-    return new Response(article(),{headers:{'content-type':'text/html'}});
+    return new Response(article({published,body}),{headers:{'content-type':'text/html'}});
   };
   const make=()=>makeHzsNews(pool,{fetcher:fake,now:()=>clock});
   const w=make();
@@ -57,12 +59,15 @@ test('worker reaches all 14 regional lists, stays independent of runs, dedupes a
   assert.equal(total,1);
   assert.equal(reads.size,14);
   assert.equal((await make().run()).changed,0,'restart does not duplicate original article');
+  body='Velitel zásahu ohlásil likvidaci požáru.';
+  assert.equal((await make().run()).changed,1,'richer facts replace the original in place');
   const url='http://127.0.0.1:'+server.address().port;
   const items=async()=>await (await fetch(url+'/api/hzs-news?region='+reg)).json();
   const pub=await items();
   assert.equal(pub.items.length,1);
   assert.equal(pub.regions.length,14);
   assert.equal(pub.items[0].url,source);
+  assert.match(pub.items[0].summary,/potvrdil likvidaci požáru/);
   assert.equal(Number((await pool.query('SELECT COUNT(*) AS n FROM events')).rows[0].n),0);
   assert.equal((await fetch(url+'/api/hzs-news?region=wrong')).status,400);
   const post=(route,body,cookie)=>fetch(url+route,{method:'POST',
@@ -87,4 +92,25 @@ test('separate official news view keeps the existing dispatch cards',()=>{
   const html=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/id="hzsRegionalNews"[\s\S]*id="dispatchStoriesList"/);
   assert.match(html,/id="hzsNewsRegion"/);
+});
+
+test('news card content adds sourced facts without promising a live status or copying personal details',()=>{
+  const rich=hzsNewsFromArticle(reg,source,article({
+    headline:'Požár průmyslové haly si vyžádal vyhlášení třetího stupně požárního poplachu',
+    summary:'Hasiči zasahovali u požáru haly v průmyslovém areálu v obci Testov na Liberecku.',
+    body:'Požár zachvátil halu a došlo také k propadu střechy. Zapojili se hasiči ze sedmnácti jednotek požární ochrany. Požár se podařilo lokalizovat. Jana Testová bydlí v ulici Tajná 53.'
+  }));
+  assert.match(rich.title,/Testov$/);
+  const [intro,...details]=rich.summary.split('\n');
+  assert.match(intro,/v obci Testov/);
+  assert.equal(details.length,4);
+  for(const fact of [/III\. stupeň/,/zastavit další šíření/,/propadla střecha/,/účast 17 jednotek/]){
+    assert.match(details.join(' '),fact);
+  }
+  assert.doesNotMatch(rich.summary,/Tajná|Testová|Liberecku|ukončen|\b53\b/);
+  const updated=hzsNewsFromArticle(reg,source,article({body:'Požár se podařilo lokalizovat, jeho likvidaci ohlásil velitel zásahu později.'}));
+  assert.match(updated.summary,/potvrdil likvidaci požáru/);
+  assert.doesNotMatch(updated.summary,/zastavit další šíření/);
+  const minimal=hzsNewsFromArticle(reg,source,article({summary:'Hasiči zasahovali u požáru.',body:'Údaje nebyly zveřejněny.'}));
+  assert.equal(minimal.summary.split('\n').length,1);
 });

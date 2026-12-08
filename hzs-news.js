@@ -61,7 +61,7 @@ function iso(value) {
 }
 function placeFromLead(lead){
   // Use only clearly introduced municipality labels, never an address or an inferred point.
-  const match=lead.match(/\bv obci ([\p{Lu}][\p{L}.-]*(?: (?:[\p{Lu}][\p{L}.-]*|nad|pod|u|na|ve|v)){0,3})(?=[,.;]| (?:na|se|byl|dnes|včera|zasáhl)\b|$)/u);
+  const match=lead.match(/\bv obci ([\p{Lu}][\p{L}.-]*(?: (?:[\p{Lu}][\p{L}.-]*|nad|pod|u|ve|v)){0,3})(?=[,.;]| (?:na|se|byl|dnes|včera|zasáhl)\b|$)/u);
   const city=match?.[1]?.replace(/\.$/,'');
   return city&&city.length<=48?city:null;
 }
@@ -80,34 +80,74 @@ export function hzsNewsFromArticle(region,source,html,now=Date.now()) {
   const paras=body.querySelectorAll('p').slice(0,65).map(p=>norm(p.text).slice(0,2200));
   if(!paras.length||paras.some(p=>sensitive.test(p)))return null;
   const [kind,,label,intro]=type;
-  const units=norm(lead).match(/\b(\d{1,2}|dve|tri|ctyri|pet|sest|sedm|osm|devet|deset) jednot(?:ek|ky)(?: pozarni ochrany| hasicu)? (?:zasahoval\w*|vyjel\w*)\b/);
-  const unitCount=units?({dve:2,tri:3,ctyri:4,pet:5,sest:6,sedm:7,osm:8,devet:9,deset:10}[units[1]]||Number(units[1])):0;
-  const combined=norm(h.text)+' '+norm(lead);
+  const headline=norm(h.text), brief=norm(lead);
+  const combined=headline+' '+brief;
+  const evidence=[brief,...paras];
+  const says=pattern=>evidence.some(p=>pattern.test(p));
+  const counts={dve:2,dvou:2,tri:3,ctyri:4,ctyr:4,pet:5,peti:5,sest:6,sesti:6,sedm:7,sedmi:7,osm:8,osmi:8,devet:9,deviti:9,deset:10,deseti:10,sedmnacti:17};
+  const num='(\\d{1,2}|'+Object.keys(counts).join('|')+')';
+  const unitEvidence=[
+    new RegExp('\\bze '+num+' jednotek pozarni ochrany\\b'),
+    new RegExp('\\b'+num+' jednot(?:ek|ky)(?: pozarni ochrany| hasicu)? zasahoval\\w*\\b')
+  ];
+  const dispatchEvidence=new RegExp('\\b(?:vyjelo|vyjely|vyjelo celkem|vyslalo|vyslano) (?:celkem )?'+num+' jednot(?:ek|ky)\\b');
+  const getUnitCounts=patterns=>[...new Set(evidence
+    .flatMap(p=>patterns.map(re=>p.match(re)?.[1]).filter(Boolean))
+    .map(n=>counts[n]??Number(n)).filter(n=>n>=2&&n<=60))];
+  const unitCounts=getUnitCounts(unitEvidence);
+  const dispatched=getUnitCounts([dispatchEvidence]);
+  const place=placeFromLead(lead);
+  let subject=label, description=intro;
   const details=[];
-  let subject=label;
   if(kind==='fire'){
-    if(/\b(?:prumyslov\w* hal\w*|hal\w* v prumyslov\w* areal\w*|prumyslov\w* objekt\w*)\b/.test(combined))subject='Požár v průmyslovém objektu';
-    else if(/\bpozar\w* (?:bytov\w*|rodinn\w*) dom\w*\b/.test(combined))subject='Požár obytného domu';
-    else if(/\bpozar\w* (?:garaz\w*|aut\w*|voz\w*|les\w*)\b/.test(combined)){
+    if(/\b(?:prumyslov\w* hal\w*|hal\w* v prumyslov\w* areal\w*|prumyslov\w* objekt\w*)\b/.test(combined)){
+      if(/\bpozar\w* technologick\w* zarizen\w*\b/.test(combined)){
+        subject='Požár technologického zařízení';
+        description='Hasiči zasahovali u požáru technologického zařízení v průmyslovém objektu.';
+      }else{
+        subject='Požár v průmyslovém objektu';
+        description=place?'Hasiči zasahovali u požáru v průmyslovém objektu v obci '+place+'.':'Hasiči zasahovali u požáru v průmyslovém objektu.';
+      }
+    }else if(/\bpozar\w* (?:(?:bytov\w*|rodinn\w*|polorouben\w*) )?dom\w*\b/.test(combined)){
+      subject='Požár domu';
+      description=place?'Hasiči zasahovali u požáru domu v obci '+place+'.':'HZS informoval o zásahu u požáru domu.';
+    }else if(/\bpozar\w* (?:garaz\w*|aut\w*|voz\w*|les\w*)\b/.test(combined)){
       if(/\bpoz\w* les\w*/.test(combined))subject='Lesní požár';
       else if(/\bpoz\w* garaz\w*/.test(combined))subject='Požár garáže';
       else subject='Požár vozidla';
     }
-    const grade=combined.match(/\b(?:vyhlaseni|vyhlasen\w*)\s+(treti\w*|druh\w*|zvlastn\w*)\s+stup\w*\s+(?:pozarniho\s+)?poplachu\b/);
-    const level=grade?.[1]?.startsWith('treti')?'III. stupeň':grade?.[1]?.startsWith('druh')?'II. stupeň':grade?'zvláštní stupeň':null;
-    if(level)details.push(`Zpráva uvádí vyhlášení zvýšeného poplachu (${level}).`);
-    if(paras.some(p=>/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru)\b/.test(p)))details.push('HZS oznámil likvidaci požáru.');
-    else if(paras.some(p=>/\b(?:pozar (?:se podarilo lokalizovat|byl lokalizovan)|podarilo se (?:hasicum )?lokalizovat pozar)\b/.test(p)))details.push('HZS potvrdil lokalizaci požáru.');
+    const grade=combined.match(/\b(?:vyhlaseni|vyhlasen\w*)\s+(treti\w*|druh\w*|zvlastn\w*|iii\.|ii\.|[23]\.)\s+stup\w*\s+(?:pozarniho\s+)?poplachu\b/);
+    const level=/^(treti|iii\.|3\.)/.test(grade?.[1]??'')?'III. stupeň':/^(druh|ii\.|2\.)/.test(grade?.[1]??'')?'II. stupeň':grade?'zvláštní stupeň':null;
+    if(level)details.push('V průběhu zásahu byl podle HZS vyhlášen '+level+' požárního poplachu.');
+    if(says(/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru|jeho (?:uplnou )?likvidaci ohlasil velitel zasahu)\b/))details.push('HZS ve zprávě potvrdil likvidaci požáru.');
+    else if(says(/\b(?:pozar (?:se podarilo lokalizovat|byl lokalizovan)|podarilo(?: se)? (?:hasicum )?(?:lokalizovat pozar|pozar lokalizovat))\b/))details.push('Hasičům se podle HZS podařilo zastavit další šíření požáru.');
+    if(says(/\b(?:doslo (?:take )?k propadu strechy|strecha (?:objektu )?se propadla)\b/))details.push('Během požáru se propadla střecha objektu.');
+    if(says(/\b(?:zamestnanci|obyvatele) [^.]{0,80}\bse stihli samostatne evakuovat\b/))details.push('Podle zprávy se lidé z objektu evakuovali vlastními silami.');
+    if(says(/\b(?:museli [^.]{0,80}\bfiltry [^.]{0,65}\bvyjmout|museli [^.]{0,60}\bvyjmout filtry)\b/))details.push('Hasiči při zásahu vyjmuli filtry z technologického zařízení.');
   }
-  if(kind==='road'&&/\b(?:serii|nekolik)\b.{0,60}\b(?:vyjezd\w*|nehod\w*)\b/.test(norm(lead)))subject='Několik výjezdů k dopravním nehodám';
-  if(kind==='road'&&paras.some(p=>/\b(?:vyprostili|vyprostovaly|vyprostovali)\b/.test(p)))details.push('Podle zprávy hasiči vyprošťovali osoby.');
-  if(unitCount>=2&&unitCount<=60)details.push(`Zpráva uvádí účast ${unitCount} jednotek.`);
-  const place=placeFromLead(lead);
+  if(kind==='road'){
+    if(/\b(?:serii|nekolik)\b.{0,70}\b(?:vyjezd\w*|nehod\w*)\b/.test(brief)){
+      subject='Několik výjezdů k dopravním nehodám';
+      description='Krajský HZS v jedné zprávě shrnul několik samostatných zásahů u dopravních nehod.';
+    }else if(/\bdodavk\w*\b.{0,70}\b(?:potok\w*|koryt\w*)\b/.test(combined)){
+      subject='Dodávka skončila v potoce';
+      description=place?'Hasiči zasahovali po sjezdu dodávky do potoka v obci '+place+'.':'Hasiči zasahovali po sjezdu dodávky ze silnice do potoka.';
+    }else if(/\b(?:stret\w* dodavk\w* a osobn\w* aut\w*|stret dodavk\w* a osobn\w* automobil\w*)\b/.test(combined)){
+      subject='Střet dodávky a osobního auta';
+      description='Krajský HZS informoval o zásahu po střetu dodávky s osobním autem.';
+    }
+    if(says(/\b(?:vyprostili|vyprostovaly|vyprostovali) (?:jednu |dve |tri |ctyri )?osob\w*\b/))details.push('Hasiči z vozidel vyprošťovali osoby.');
+    if(says(/\b(?:zacaly unikat provozni kapaliny|unikle latky sorbentem)\b/))details.push('Jednotky na místě řešily také únik provozních kapalin.');
+    if(says(/\b(?:komunikace musela byt|silnice [^.]{0,65}zustavala) obousmerne uzavren\w*\b/))details.push('Silnice byla podle článku při zásahu uzavřená v obou směrech.');
+  }
+  if(unitCounts.length===1)details.push('Zpráva uvádí účast '+unitCounts[0]+' jednotek.');
+  else if(!unitCounts.length&&dispatched.length===1)details.push('Podle HZS na místo vyjelo '+dispatched[0]+' jednotek.');
+
   const latest=iso(doc.querySelector('meta[property="article:modified_time"]')?.getAttribute('content'));
   const modified=latest&&latest>=published&&Date.parse(latest)<=now+5*60_000?latest:published;
   const id=createHash('sha256').update(source).digest('hex').slice(0,32);
   return {id,region,source,url:source,sourceLabel:'HZS · '+sourceDef.label,published,modified,kind,
-    title:subject+(place?' · '+place:''),summary:[intro,...details.slice(0,2)].join(' ')};
+    title:subject+(place?' · '+place:''),summary:[description,...details.slice(0,5)].join('\n')};
 }
 
 async function download(url,fetcher){
@@ -162,7 +202,8 @@ export function makeHzsNews(db,{fetcher=fetch,now=Date.now}={}) {
                 ON CONFLICT(id) DO UPDATE SET source_modified_at=EXCLUDED.source_modified_at,kind=EXCLUDED.kind,
                   title=EXCLUDED.title,summary=EXCLUDED.summary,changed_at=NOW()
                 WHERE NOT hzs_regional_news.hidden AND hzs_regional_news.source_modified_at<=EXCLUDED.source_modified_at
-                  AND (hzs_regional_news.title,hzs_regional_news.summary) IS DISTINCT FROM (EXCLUDED.title,EXCLUDED.summary)
+                  AND (hzs_regional_news.title,hzs_regional_news.summary,hzs_regional_news.kind,hzs_regional_news.source_modified_at)
+                    IS DISTINCT FROM (EXCLUDED.title,EXCLUDED.summary,EXCLUDED.kind,EXCLUDED.source_modified_at)
                 RETURNING id`,[art.id,art.region,art.url,art.published,art.modified,art.kind,art.title,art.summary]);
               result.processed++;result.changed+=rows.length;
             }
