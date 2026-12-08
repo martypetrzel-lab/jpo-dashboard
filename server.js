@@ -1,4 +1,4 @@
-import { makeDispatchEditorial } from './dispatch-editorial.js';
+import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
@@ -3603,7 +3603,8 @@ app.get("/api/admin/events/search", requireAdmin, safeRoute(async (req, res) => 
   }
 }));
 
-const editorial=makeDispatchEditorial(pool);
+const editorialWebEnabled=process.env.DISPATCH_EDITORIAL_WEB_PUBLISH!=='0';
+const editorial=makeDispatchEditorial(pool,{autoFrom:editorialWebEnabled?EDITORIAL_WEB_ROLLOUT:null,allowOsov:editorialWebEnabled,extraSources:process.env.DISPATCH_EDITORIAL_EXTRA_SOURCES!=='0'});
 app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
   const id=typeof req.query.event==='string'?req.query.event.slice(0,200):null;
   res.setHeader('Cache-Control','no-store');
@@ -4277,11 +4278,11 @@ const facebookTimer=facebookDaily ? setInterval(()=>void facebookDaily.run(),150
 console.info('[facebook-daily]', facebookDaily?'configured':'waiting_for_token');
 if(facebookDaily)void facebookDaily.run();
 
-const runEditorial=()=>editorial.run().then(result=>{
+const runEditorial=(startup=false)=>editorial.run({startup}).then(result=>{
   if(result && (result.checked || result.source_errors))console.info('[dispatch-editorial]',JSON.stringify(result));
 }).catch(error=>console.warn('[dispatch-editorial]',error.code||'database_unavailable'));
 const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(()=>void runEditorial(),10*60*1000);
-if(editorialTimer)void runEditorial();
+if(editorialTimer)void runEditorial(true);
 
 
 const server = http.createServer(app);
