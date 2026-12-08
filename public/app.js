@@ -3585,8 +3585,9 @@ function setMajorBackfillStatus(text) {
   });
 }
 
-async function runMajorEventsBackfill() {
-  const btn = document.getElementById("majorBackfillBtn");
+async function runMajorEventsBackfill(event) {
+  if (!window.confirm("Přepočet může změnit uložené stupně a stavy výjezdů. Pokračovat?")) return;
+  const btn = event?.currentTarget || document.getElementById("majorBackfillBtn");
   const status = document.getElementById("majorBackfillStatus");
   const adminStatus = document.getElementById("adminMajorBackfillStatus");
   const old = btn?.textContent || "Přepočítat významné události";
@@ -4455,16 +4456,17 @@ function wireEventDetailModal() {
 
 
 async function recheckEventStatusesAdmin() {
+  if (!window.confirm("Přepočet může změnit stavy v databázi. Nejde o živé ověření zdroje. Pokračovat?")) return;
   const status = document.getElementById("adminMajorBackfillStatus") || document.getElementById("adminDurationRecomputeStatus");
   const btn = document.getElementById("adminRecheckStatusesBtn");
-  const old = btn?.textContent || "Překontrolovat stavy z RSS";
+  const old = btn?.textContent || "Přepočítat stavy z uložených dat";
 
   try {
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Kontroluji…";
     }
-    if (status) status.textContent = "Překontrolovávám stavy podle uloženého RSS textu…";
+    if (status) status.textContent = "Přepočítávám stavy z uložených dat…";
 
     const r = await fetch("/api/admin/recheck-event-statuses", {
       method: "POST",
@@ -4497,6 +4499,7 @@ function wireStatusRecheckAdminButton() {
 }
 
 async function recomputeObservedDurationsAdmin() {
+  if (!window.confirm("Přepočet může změnit uložené délky výjezdů. Pokračovat?")) return;
   const status = document.getElementById("adminDurationRecomputeStatus");
   const btn = document.getElementById("adminRecomputeDurationsBtn");
   const old = btn?.textContent || "Přepočítat sledované délky";
@@ -4530,6 +4533,7 @@ async function recomputeObservedDurationsAdmin() {
 }
 
 async function clearBogusDurationsAdmin() {
+  if (!window.confirm("Tato operace odstraní chybně dopočítané délky z databáze. Pokračovat?")) return;
   const status = document.getElementById("adminDurationRecomputeStatus");
   const btn = document.getElementById("adminClearBogusDurationsBtn");
   const old = btn?.textContent || "Vyčistit krátké falešné délky";
@@ -5233,6 +5237,20 @@ async function refreshMe() {
   syncPublicGuestUi();
 }
 
+function selectAdminPanelSection(view, { resetScroll = true } = {}) {
+  const panel = document.getElementById("adminModal");
+  const buttons = [...(panel?.querySelectorAll("[data-admin-view]") || [])];
+  const selected = buttons.find(button => button.dataset.adminView === view);
+  if (!selected) return null;
+  buttons.forEach(button => button.setAttribute("aria-pressed", String(button === selected)));
+  panel.querySelectorAll("[data-admin-panel]").forEach(section => {
+    section.hidden = section.dataset.adminPanel !== view;
+  });
+  const body = panel.querySelector(".modalBody");
+  if (resetScroll && body) body.scrollTop = 0;
+  return selected;
+}
+
 function openModal(which) {
   syncAdminVisibility?.();
   if (which === "admin" && !isCurrentUserAdmin()) {
@@ -5260,6 +5278,7 @@ function openModal(which) {
     document.getElementById("regMsg").textContent = "";
     setTimeout(() => document.getElementById("regUser")?.focus(), 30);
   } else if (which === "admin") {
+    admin.querySelector("[data-admin-view][aria-pressed=true]")?.focus({preventScroll:true});
     // load extra admin widgets
     loadOpsRequests();
     loadMissingCoords();
@@ -5456,7 +5475,7 @@ function renderUsersTable(users) {
     const tr = document.createElement("tr");
 
     const roleSelect = `
-      <select data-role-user="${u.id}" class="miniSelect" style="min-width:110px;">
+      <select aria-label="Role: ${escapeHtml(u.username)}" data-role-user="${u.id}" class="miniSelect" style="min-width:110px;">
         <option value="public" ${u.role === "public" ? "selected" : ""}>public</option>
         <option value="ops" ${u.role === "ops" ? "selected" : ""}>ops</option>
         <option value="editor" ${u.role === "editor" ? "selected" : ""}>editor</option>
@@ -5465,7 +5484,7 @@ function renderUsersTable(users) {
       </select>
     `;
 
-    const enabledBox = `<input type="checkbox" data-enabled-user="${u.id}" ${u.is_enabled ? "checked" : ""} />`;
+    const enabledBox = `<input type="checkbox" aria-label="Aktivní účet: ${escapeHtml(u.username)}" data-enabled-user="${u.id}" ${u.is_enabled ? "checked" : ""} />`;
 
     const lastLogin = u.last_login_at ? formatDate(u.last_login_at) : "—";
 
@@ -5476,7 +5495,7 @@ function renderUsersTable(users) {
       <td style="text-align:center;">${enabledBox}</td>
       <td>${escapeHtml(lastLogin)}</td>
       <td>
-        <button class="btn" data-reset-user="${u.id}">Reset hesla</button>
+        <button class="btn" data-reset-user="${u.id}">Nastavit heslo</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -6027,6 +6046,7 @@ async function loadMissingCoords() {
 
 async function autoGeocodeMissingCoords() {
   if (!currentUser || currentUser.role !== "admin") return;
+  if (!window.confirm("FireWatch se pokusí vyhledat a uložit souřadnice až u 10 událostí bez GPS. Pokračovat?")) return;
   const btn = document.getElementById("autoGeocodeMissingBtn");
   const oldText = btn?.textContent || "Auto doplnit GPS";
 
@@ -6229,6 +6249,16 @@ function toggleTvMode() {
   // allow enter in register
   document.getElementById("regPass")?.addEventListener("keydown", (e) => { if (e.key === "Enter") doRegister(); });
   wireMissingCoordsUiOnce();
+  const adminPanel = document.getElementById("adminModal");
+  adminPanel?.querySelectorAll("[data-admin-view]").forEach(button => {
+    button.addEventListener("click", () => selectAdminPanelSection(button.dataset.adminView));
+  });
+  adminPanel?.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeModals();
+    document.getElementById("adminBtn")?.focus();
+  });
   document.getElementById("adminCloseBtn")?.addEventListener("click", closeModals);
 
   // login submit
@@ -6358,6 +6388,7 @@ async function loadReconciliationAdmin() {
 async function createReconciliationAdminJob({active=false}={}){
   const status=document.getElementById('reconciliationStatus');
   const body={source:active?'all':document.getElementById('reconciliationSource')?.value||'all',scope:active?'active':document.getElementById('reconciliationScope')?.value||'recent48',dry_run:active?false:document.getElementById('reconciliationDryRun')?.checked===true};
+  if(!body.dry_run && !window.confirm("Synchronizace bez náhledu může změnit uložené události. Pokračovat?"))return;
   try{
     if(status)status.textContent='Zařazuji kontrolu do fronty…';
     const response=await fetch('/api/admin/reconciliation/jobs',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify(body)});
