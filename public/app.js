@@ -1073,6 +1073,7 @@ function statusLabelForEvent(it) {
   if (it?.closure_inferred) return "pravděpodobně ukončeno";
   if (it?.manual_status_override === "active") return "ručně nastaveno: probíhá zásah";
   if (it?.manual_status_override === "completed") return "ručně nastaveno: ukončená";
+  if (FireWatchData.pardubickyOnScene(it)) return "SaP na místě";
   if (it?.status_source === "explicit_open" || it?.statusSource === "explicit_open") return "probíhá zásah";
   if (it?.status_source === "explicit_closed" || it?.statusSource === "explicit_closed") return "ukončená";
   if (it?.status_source === "source_estimated_open") return "pravděpodobně probíhá";
@@ -3668,12 +3669,14 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Poloha", ev.geo_label || "Poloha na mapě nebyla spolehlivě určena.")}
         ${eventDetailLine("Typ", `${meta.emoji} ${meta.label || ev.event_type || ""}`)}
         ${eventDetailLine("Podtyp", ev.subtype || "—")}
-        ${eventDetailLine("Stav", statusLabelForEvent(ev))}
+        ${eventDetailLine("Stav", FireWatchData.pardubickyOnScene(ev) ? "SaP na místě (síly a prostředky na místě)" : statusLabelForEvent(ev))}
+        ${ev.source === "pardubicky" && ev.esp_first_observed_open ? eventDetailLine("První potvrzení aktivity (ESP)", detailDateText(ev.esp_first_observed_at)) : ""}
+        ${ev.source === "pardubicky" && ev.esp_closed_observed_at ? eventDetailLine("Potvrzení ukončení (ESP)", detailDateText(ev.esp_closed_observed_at)) : ""}
         ${ev.manual_status_override ? eventDetailLine("Stav zdroje", ev.source_status || "neznámý") : ""}
-        ${FireWatchData.stateUnconfirmed(ev) ? eventDetailLine("Ověření zdroje", "Záznam už není v aktuálním RSS; ukončení nebylo potvrzeno.") : ev.source_record_unavailable ? eventDetailLine("Ověření zdroje", "Zdrojový záznam již není dostupný; poslední známý stav byl zachován.") : ev.reconciliation_error ? eventDetailLine("Ověření zdroje", "Dočasně se nepodařilo ověřit; poslední známý stav byl zachován.") : ""}
+        ${ev.reconciliation_error === "esp_rss_missing" ? eventDetailLine("Ověření zdroje", "Záznam už není v aktuálním RSS; ukončení nebylo potvrzeno.") : ev.source_record_unavailable ? eventDetailLine("Ověření zdroje", "Zdrojový záznam již není dostupný; poslední známý stav byl zachován.") : ev.reconciliation_error ? eventDetailLine("Ověření zdroje", "Dočasně se nepodařilo ověřit; poslední známý stav byl zachován.") : ""}
         ${eventDetailLine("Zdroj / oblast", `${sourceLabel(ev)}${ev.region ? ` · ${ev.region}` : ""}`)}
         ${eventDetailLine("Stanice", ev.station_id ? (ev.station_name || ev.station_id) : "Stanice není v databázi")}
-        ${eventDetailLine("Jednotky uvedené zdrojem", Array.isArray(ev.responding_units) && ev.responding_units.length ? ev.responding_units.join(", ") : "—")}
+        ${eventDetailLine(ev.source === "pardubicky" ? "Jednotky podle HZS" : "Jednotky uvedené zdrojem", Array.isArray(ev.responding_units) && ev.responding_units.length ? ev.responding_units.join(", ") : "—")}
         ${ev.cross_region_assistance ? eventDetailLine("Mezikrajská výpomoc", "Potvrzena zdrojem nebo ručním ověřením") : ""}
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
         ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}

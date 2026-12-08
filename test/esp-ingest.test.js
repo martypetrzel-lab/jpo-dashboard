@@ -184,7 +184,7 @@ test('regional ESP ingress carries real RSS then verified lifecycle, keeps IDs, 
   const rss=`<rss version="2.0"><channel><title>Pardubice</title><item><title>Město - Část</title><guid>https://www.hzspa.cz/vyjezdy/udalost.php?id=${id}</guid><pubDate>${date}</pubDate><description><![CDATA[<img alt="Požár">]]></description></item></channel></rss>`;
   const route='/api/ingest/esp/feed/pardubicky';
   const detailRoute=route+'/detail/'+id;
-  const detail=(status,key=id)=>`<html><title>Detail události ${key}</title><body><p><strong>Typ:</strong> Požár</p><p><strong>Obec:</strong> Město</p><p><strong>Stav:</strong> ${status}</p></body></html>`;
+  const detail=(status,key=id)=>`<html><title>Detail události ${key}</title><body><p><strong>Typ:</strong> Požár</p><p><strong>Obec:</strong> Město</p><p><strong>Jednotky:</strong> HS Přelouč, HS Holice</p><p><strong>Stav:</strong> ${status}</p></body></html>`;
   assert.equal((await sendText(route,rss,undefined,process.env.API_KEY)).status,401);
   assert.equal((await sendText(route,'<!DOCTYPE rss><rss/>')).status,400);
   assert.equal((await sendText(detailRoute,detail('Ukončená'),'text/html')).status,409);
@@ -197,9 +197,21 @@ test('regional ESP ingress carries real RSS then verified lifecycle, keeps IDs, 
   assert.equal(new Date(e.pub_date).toISOString(),new Date(date).toISOString());
   assert.equal((await sendText(detailRoute,detail('SaP na místě'),'text/html')).status,200);
   e=await read();assert.equal(e.normalized_status,'active');assert.equal(e.is_closed,false);
+  assert.deepEqual(e.responding_units,['HS Přelouč','HS Holice']);
+  assert.ok(e.esp_first_observed_at);
+  assert.equal(globalThis.FireWatchData.pardubickyOnScene(e),true);
+  assert.match(globalThis.FireWatchData.durationText(e),/^≈/);
+  await pool.query("UPDATE events SET esp_first_observed_at=esp_first_observed_at-INTERVAL '90 seconds' WHERE id=$1",['pardubicky:'+id]);
+
   assert.equal((await sendText(detailRoute,detail('Ukončená'),'text/html')).status,200);
   await sendText(route,rss);
   e=await read();assert.equal(e.normalized_status,'completed');assert.equal(e.is_closed,true);
+  assert.ok(Number(e.esp_duration_seconds)>=89);
+  assert.ok(e.esp_closed_observed_at);
+  assert.match(globalThis.FireWatchData.durationText(annotateEventTime(e)),/^≈/);
+  assert.equal(globalThis.FireWatchData.pardubickyOnScene(e),false);
+  assert.equal(globalThis.FireWatchData.durationText({source:'pardubicky',source_kind:'esp',is_closed:true,esp_first_observed_open:false}), '—');
+
   assert.equal((await request('/api/ingest',{source:'github_actions_pardubicky_rss',items:[event()]},process.env.API_KEY,'X-API-Key')).status,409);
   assert.equal((await reconcileSourceObservation({source:'pardubicky',externalId:id,normalizedStatus:'active'})).authority,'esp');
   assert.ok((await listReconciliationCandidates({source:'all',scope:'full'})).every(row=>row.source!=='pardubicky'));

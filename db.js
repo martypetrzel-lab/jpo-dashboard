@@ -649,12 +649,25 @@ export async function getSourceIdentityState(source, externalIds = []) {
 }
 
 export async function updateEventSourceDetails(id, details = {}) {
-  await pool.query(`UPDATE events SET reported_at=COALESCE($2,reported_at), subtype=$3, district_text=$4, city_part=$5, street=$6, responding_units=$7::jsonb, status_observed_at=CASE WHEN $8::boolean=TRUE AND is_closed=TRUE AND status_observed_at IS NULL THEN NOW() ELSE status_observed_at END, event_region=COALESCE($9,event_region,region), station_region=$10, station_id=$11, assignment_method=COALESCE($12,'none'), assignment_confidence=$13, cross_region_assistance=COALESCE($14,FALSE) WHERE id=$1`, [
+  await pool.query(`UPDATE events SET reported_at=COALESCE($2,reported_at), subtype=$3, district_text=$4, city_part=$5, street=$6, responding_units=$7::jsonb, status_observed_at=CASE WHEN $8::boolean=TRUE AND is_closed=TRUE AND status_observed_at IS NULL THEN NOW() ELSE status_observed_at END, event_region=COALESCE($9,event_region,region), station_region=$10, station_id=$11, assignment_method=COALESCE($12,'none'), assignment_confidence=$13, cross_region_assistance=COALESCE($14,FALSE),
+    esp_first_observed_at=CASE WHEN NOT $15::boolean THEN esp_first_observed_at
+      WHEN NOT is_closed AND (esp_first_observed_open IS DISTINCT FROM TRUE OR esp_closed_observed_at IS NOT NULL) THEN NOW()
+      ELSE COALESCE(esp_first_observed_at,NOW()) END,
+    esp_first_observed_open=CASE WHEN NOT $15::boolean THEN esp_first_observed_open
+      WHEN NOT is_closed THEN TRUE ELSE COALESCE(esp_first_observed_open,FALSE) END,
+    esp_observed_at=CASE WHEN $15::boolean THEN NOW() ELSE esp_observed_at END,
+    esp_closed_observed_at=CASE WHEN NOT $15::boolean THEN esp_closed_observed_at
+      WHEN is_closed THEN COALESCE(esp_closed_observed_at,NOW()) ELSE NULL END,
+    esp_duration_seconds=CASE WHEN NOT $15::boolean THEN esp_duration_seconds
+      WHEN is_closed AND esp_first_observed_open IS TRUE AND esp_first_observed_at IS NOT NULL THEN
+        GREATEST(0,FLOOR(EXTRACT(EPOCH FROM (COALESCE(esp_closed_observed_at,NOW())-esp_first_observed_at)))::bigint)
+      ELSE NULL END
+    WHERE id=$1`, [
     id, details.reportedAt || null, details.subtype || null, details.district || null,
     details.cityPart || null, details.street || null, JSON.stringify(details.respondingUnits || []),
     details.statusObserved === true, details.eventRegion || null, details.stationRegion || null,
     details.stationId || null, details.assignmentMethod || 'none', details.assignmentConfidence ?? null,
-    details.crossRegionAssistance === true,
+    details.crossRegionAssistance === true, details.pardubickyEspDetail === true,
   ]);
 }
 
@@ -1271,7 +1284,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
-const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing'";
+const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source IS DISTINCT FROM 'pardubicky' OR normalized_status IS DISTINCT FROM 'unknown')";
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.
