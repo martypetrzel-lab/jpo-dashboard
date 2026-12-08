@@ -4194,6 +4194,11 @@ async function openEventDetailModal(id) {
 
     const ev = j.event;
     __eventDetailCurrentEvent = ev;
+    const plan=ev.response_plan,planUrl=plan?.source?.url?FireWatchData.safeLink(plan.source.url):'';
+    const planNames=Array.isArray(plan?.units)&&plan.units.length ? plan.units.join(", ") : "";
+    const planNote=planNames
+      ? (plan.kind==="baseline_only"?"Stupeň zásahu není potvrzený; uveden je jen základní I. stupeň plánu. ":"Jednotky uvedené v plánu pro "+plan.grade+" stupeň. ")+"Nejde o potvrzené vyslání jednotek."
+      : "Pro toto místo a stupeň nemáme ověřený výpis jednotek po obcích.";
 
     const meta = typeMeta(ev.event_type);
     if (header) {
@@ -4230,6 +4235,9 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Zdroj / oblast", `${sourceLabel(ev)}${ev.region ? ` · ${ev.region}` : ""}`)}
         ${eventDetailLine("Stanice", ev.station_id ? (ev.station_name || ev.station_id) : "Stanice není v databázi")}
         ${eventDetailLine(ev.source === "pardubicky" ? "Jednotky podle HZS" : "Jednotky uvedené zdrojem", Array.isArray(ev.responding_units) && ev.responding_units.length ? ev.responding_units.join(", ") : "—")}
+        ${planNames ? eventDetailLine("Předurčené jednotky podle plánu", planNames) : ""}
+        ${planUrl ? eventDetailLine("Výklad plánu", planNote) : ""}
+        ${planUrl ? '<div class="eventDetailLine"><span>Zdroj plánu</span><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(planUrl)+'">'+escapeHtml(plan.source.title)+'</a></div>' : ""}
         ${ev.cross_region_assistance ? eventDetailLine("Mezikrajská výpomoc", "Potvrzena zdrojem nebo ručním ověřením") : ""}
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
         ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}

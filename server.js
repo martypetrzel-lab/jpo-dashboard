@@ -1,4 +1,5 @@
-import { makeRoadTraffic } from "./road-traffic.js";
+import { selectDispatchPlan } from "./dispatch-plan.js";
+import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
@@ -15,7 +16,7 @@ const mapRegionDefinitions=Object.freeze({
   ...Object.fromEntries(Object.entries(regionalDispatchSources).map(([id,source])=>[id,{...source,coverage:source.coverage||'dispatch',log:['esp_region_'+id]}])),
 });
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
-import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
+import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, publicEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
 import {espManagesRegion,getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
 import express from "express";
 import {createRateLimiter} from "./security.js";
@@ -3437,7 +3438,8 @@ app.get("/api/events/:id/detail", safeRoute(async (req, res) => {
   try {
     const row = await getEventDetailById(req.params.id);
     if (!row) return res.status(404).json({ ok: false, error: "event_not_found" });
-    return res.json({ ok: true, event: annotateEventGeo(annotateEventTime(row)) });
+    const event=publicEventGeo(annotateEventTime(row));
+    return res.json({ ok:true,event:{...event,response_plan:selectDispatchPlan(event)} });
   } catch (e) {
     console.error("[event-detail-get]", e.code || "operation_failed");
     return res.status(500).json({ ok: false, error: "event_detail_get_failed" });
@@ -3604,11 +3606,20 @@ app.get("/api/admin/events/search", requireAdmin, safeRoute(async (req, res) => 
   }
 }));
 
-const readRoadTraffic=makeRoadTraffic({enabled:process.env.FIREWATCH_TRAFFIC_RSS==="1"});
-app.get("/api/map/traffic",safeRoute(async(_req,res)=>{
+const espRoadTraffic=makeEspRoadTraffic({
+  accept:process.env.FIREWATCH_TRAFFIC_ESP_INGEST==="1",
+  visible:process.env.FIREWATCH_TRAFFIC_PUBLIC==="1"
+});
+app.post("/api/ingest/esp/traffic-rss",requireEspKey,
+  express.text({type:["application/rss+xml","application/xml","text/xml"],limit:"768kb"}),
+  (req,res)=>{
+    const result=espRoadTraffic.ingest(req.body);
+    res.status(result.status).json(result.body);
+  });
+app.get("/api/map/traffic",(_req,res)=>{
   res.setHeader("Cache-Control","no-store");
-  res.json(await readRoadTraffic());
-}));
+  res.json(espRoadTraffic.read());
+});
 
 const editorialWebEnabled=process.env.DISPATCH_EDITORIAL_WEB_PUBLISH!=='0';
 const editorial=makeDispatchEditorial(pool,{autoFrom:editorialWebEnabled?EDITORIAL_WEB_ROLLOUT:null,allowOsov:editorialWebEnabled,extraSources:process.env.DISPATCH_EDITORIAL_EXTRA_SOURCES!=='0'});
@@ -3858,7 +3869,7 @@ app.get('/api/events', async (req,res) => {
     if(!/^\d+$/.test(raw)||Number(raw)<1)return res.status(400).json({ok:false,error:'bad_limit'});
     const limit=Math.min(Number(raw),2000),filters=parseFilters(req);
     const [rows,totalMatching,dataStatus]=await Promise.all([getEventsFiltered(filters,limit),countEventsFiltered(filters),getPublicDataStatus()]);
-    res.json({ok:true,filters,limit,total_matching:totalMatching,backfilled_coords:0,backfilled_durations:0,data_status:dataStatus,items:rows.map(row=>annotateEventGeo(annotateEventTime(row)))});
+    res.json({ok:true,filters,limit,total_matching:totalMatching,backfilled_coords:0,backfilled_durations:0,data_status:dataStatus,items:rows.map(row=>publicEventGeo(annotateEventTime(row)))});
   }catch(e){if(e.status!==400)console.error('[events]',e.code||'database_error');res.status(e.status===400?400:500).json({ok:false,error:e.status===400?'bad_filters':'events_failed'});}
 });
 // Statistics use the same validated period and source filters as the event list.

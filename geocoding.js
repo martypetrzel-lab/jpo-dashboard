@@ -1,3 +1,4 @@
+import {referenceMunicipalityPoint} from './municipality-points.js';
 import {eventLocation, normalizeName, normalizeDistrict} from './location.js';
 export {eventLocation};
 const ranks = {failed:0,region:0,district:1,municipality:2,locality:3,exact:4,manual:5};
@@ -104,11 +105,11 @@ function matchPublishedAddress(candidate,context) {
 const isSensitiveDetail=event=>{
   const labels=[event.event_type,event.eventType,event.title,event.subtype].map(normalizeName).join(' ');
   return event.address_public===false || event.addressPublic===false ||
-    /zdravot|medical|resuscit|otevreni bytu|otevreni uzavrenych prostor|transport pacient/.test(labels);
+    /zdravot|medical|resuscit|otevreni bytu|otevreni uzavrenych prostor|transport pacient|prevoz pacient|pomoc pacient|sebevrazd|prevozov|\baed\b|zvednuti osoby/.test(labels);
 };
 const geocodeContext=event=>{
   const context=eventLocation(event);
-  return strictAddressRegion(context) && isSensitiveDetail(event)?{...context,detail:''}:context;
+  return strictAddressRegion(context) && isSensitiveDetail(event)?{...context,detail:'',locality:''}:context;
 };
 export function evaluatePardubickyCandidate(candidate,context){
   const address=candidate.address||{},lat=Number(candidate.lat),lon=Number(candidate.lon),reject=reason=>({accepted:false,reason});
@@ -182,6 +183,29 @@ export function annotateEventGeo(event) {
   const reliable=inside(event.lat,event.lon) && !reason && !!ranks[precision];
   return {...event,district_text:context.district,geo_municipality:context.municipality,geo_locality:context.locality,geo_detail:context.detail,geo_precision:precision || 'failed',geo_reliable:reliable,geo_failure_reason:reason,
     geo_label:reliable ? (precision==='district'?'Přibližná poloha – městská část':precision==='municipality'?'Přibližná poloha – střed obce':precision==='locality'?'Přibližná poloha – část obce':precision==='manual'?'Ručně určená poloha':event.geo_source==='regional_public_source'?'Poloha zveřejněná zdrojem':'Přesná poloha') : 'Poloha na mapě nebyla spolehlivě určena.'};
+}
+// Keep repair diagnostics separate. Public views can use a verified geographic
+// reference without copying, relabeling or updating any historical incident point.
+export function publicEventGeo(event) {
+  const geo=annotateEventGeo(event);
+  const context=geocodeContext(event);
+  if(!strictAddressRegion(context))return geo;
+  const sensitive=isSensitiveDetail(event);
+  if(geo.geo_reliable && !sensitive)return geo;
+  const point=referenceMunicipalityPoint(context);
+  const safe=sensitive?Object.fromEntries([
+    'addressText','address_text','placeText','place_text','street','geo_detail',
+    'cityPart','city_part','locality_text','geo_locality','neighborhoodText','neighborhood_text'
+  ].filter(key=>Object.hasOwn(geo,key)).map(key=>[key,null])):{};
+  // Do not leak old coordinates/context even when a fallback was unavailable.
+  const result={...geo,...safe,lat:null,lon:null,geo_source:null,geo_precision:'failed',
+    geo_confidence:null,geo_context_key:null,geo_query:null,geo_display_name:null,geo_note:null,geo_verified:false,geo_reliable:false,
+    geo_failure_reason:sensitive?'private_address_detail':geo.geo_failure_reason,
+    geo_label:'Poloha na mapě nebyla spolehlivě určena.'};
+  if(!point)return result;
+  return {...result,lat:point.lat,lon:point.lon,geo_source:'cuzk_ruian_reference',
+    geo_precision:point.precision,geo_confidence:70,geo_reliable:true,geo_failure_reason:'',
+    geo_label:point.precision==='district'?'Přibližná poloha – správní obvod (ČÚZK)':'Přibližná poloha – obec (ČÚZK)'};
 }
 export function diagnoseCoordinates(events) {
   const groups=new Map();

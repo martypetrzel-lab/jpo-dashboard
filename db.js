@@ -2437,7 +2437,7 @@ export async function getEventDetailById(id) {
       place_text, city_text, status_text, event_type,
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
-      alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
+      alarm_level, verified_alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
       source_status, normalized_status, last_source_check_at, status_changed_at, ended_at, ended_at_accuracy,
       reconciliation_error, source_record_unavailable, manual_status_override, manual_override_reason, manual_override_created_at,
       manual_detail_text, manual_detail_source, manual_detail_updated_at,

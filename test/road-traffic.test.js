@@ -26,6 +26,22 @@ test('traffic RSS uses declared coordinates and validity, never a guess from a t
   assert.throws(()=>normalizeTrafficRss('<!DOCTYPE rss SYSTEM "evil">'+minimal(rich),now));
   assert.throws(()=>normalizeTrafficRss(minimal(rich,'Tue, 08 Dec 2026 08:00:00 GMT'),now));
 });
+test('official NDIC RSS map links supply validated projected point coordinates',()=>{
+  const make=(key,title,url)=>item(key,title,'<link>'+url+'</link><category>Dálnice</category>');
+  const rows=normalizeTrafficRss(minimal(
+    make(1,'Klášterec nad Ohří: Nehody','https://dopravniinfo.cz/show-place/-825459/-998336')+
+    make(2,'D8: Zdržení a čekací doby','https://dopravniinfo.cz/show-place/-765067/-983867')+
+    make(3,'D1: Dopravní situace','https://dopravniinfo.cz/show-place/-731897/-1055634')+
+    make(4,'Libovolný odkaz','https://example.test/show-place/-825459/-998336')
+  ),now).items;
+  assert.equal(rows[0].type,'accident');
+  assert.equal(rows[1].type,'queue');
+  assert.equal(rows[3].geometry,null);
+  for(const [idx,[lat,lon]] of [[50.37766,13.18450],[50.58630,13.99614],[49.98836,14.59608]].entries()){
+    const [phi,lambda]=rows[idx].geometry.points[0];
+    assert.ok(Math.abs(lat-phi)<.00003&&Math.abs(lon-lambda)<.00003);
+  }
+});
 test('no fetch unless enabled; API coalesces requests, marks stale, then hides expired cache',async()=>{
   let t=now, calls=0,broken=false;
   const xml=minimal(item('id1','Práce na D11','<georss:point>50.125 14.767</georss:point>'));
@@ -49,5 +65,26 @@ test('HZS map differentiates approximate municipal coordinates and hides sensiti
   assert.equal(mapLocationKind({...it,geo_precision:'municipality'}),'approximate');
   assert.equal(mapLocationKind({...it,geo_precision:'manual',geo_verified:false}),'approximate');
   assert.equal(mapLocationKind({...it,title:'Záchrana osob a zvířat – transport pacienta'}),'withheld');
+  assert.equal(mapLocationKind({...it,title:'Transport pacienta',geo_source:'cuzk_ruian_reference',geo_precision:'municipality'}),'approximate');
   assert.equal(mapLocationKind({...it,geo_reliable:false}),'missing');
+});
+
+test('ESP ingest and public map are distinct switches and never fall back to server polling',async()=>{
+  const {makeEspRoadTraffic}=await import('../road-traffic.js');
+  const xml=minimal(item('id1','Nehoda na D11','<georss:point>50.12567 14.76706</georss:point>'))
+    .replace('<title>Dopravní zprávy</title>','<title>Dopravní info - Česká republika</title><link>https://dopravniinfo.cz/cr</link>');
+  let t=now;
+  const off=makeEspRoadTraffic({now:()=>t});
+  assert.equal(off.ingest(xml).status,503);
+  const privateMode=makeEspRoadTraffic({accept:true,now:()=>t});
+  assert.equal(privateMode.ingest(xml).body.mapped,1);
+  assert.equal(privateMode.read().enabled,false);
+  const publicMode=makeEspRoadTraffic({accept:true,visible:true,now:()=>t});
+  assert.equal(publicMode.read().state,'unavailable');
+  assert.equal(publicMode.ingest(xml.replace('dopravniinfo.cz/cr','example.org/cr')).status,422);
+  t+=31000;assert.equal(publicMode.ingest(xml).status,200);
+  assert.equal(publicMode.read().state,'current');
+  assert.equal(publicMode.ingest(xml).status,429);
+  t=now+11*60000;assert.equal(publicMode.read().state,'stale');
+  t=now+21*60000;assert.deepEqual(publicMode.read().items,[]);
 });
