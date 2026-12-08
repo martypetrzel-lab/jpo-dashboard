@@ -22,8 +22,9 @@
 
   <link rel="stylesheet" href="interface.css" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=map-workbench-1" />
+  <link rel="stylesheet" href="responsive.css?v=regional-2" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" integrity="sha384-pmjIAcz2bAn0xukfxADbZIb3t8oRT9Sv0rvO+BR5Csr6Dhqq+nZs59P0pPKQJkEV" crossorigin="anonymous" />
 </head>
 <body>
   <a class="skipLink" href="#workspaceTitle">Přejít na přehled</a>
@@ -173,6 +174,20 @@
       <button id="filterToggleBtn" class="btn filterToggleBtn" type="button" aria-expanded="false" aria-controls="filtersBody">Upravit filtry</button>
     </div>
     <div id="activeFilterChips" class="activeFilterChips" aria-live="polite"></div>
+    <div class="myAreaBar">
+      <button id="myAreaToggle" class="btn" type="button" aria-pressed="false">◎ Moje okolí</button>
+      <button id="myAreaEdit" class="btn myAreaEdit" type="button" aria-expanded="false" aria-controls="myAreaForm">Nastavit okres</button>
+    </div>
+    <form id="myAreaForm" class="myAreaForm" hidden>
+      <label for="myAreaDistrict">Okres, který chci sledovat</label>
+      <div class="myAreaFormFields">
+        <input id="myAreaDistrict" name="district" list="myAreaDistrictOptions" maxlength="80" placeholder="např. Praha-východ" required />
+        <datalist id="myAreaDistrictOptions"></datalist>
+        <button class="btn primary" type="submit">Uložit a zapnout</button>
+      </div>
+      <small>Nastavení se uloží jen v tomto prohlížeči. Zobrazí se jen výjezdy, u kterých zdroj okres uvádí.</small>
+      <span class="myAreaError" id="myAreaError" role="status"></span>
+    </form>
     <div class="filtersBody" id="filtersBody">
     <div class="filtersRow">
 
@@ -484,7 +499,7 @@
       </div>
       <div class="mapToolbar">
         <p id="mapDataSummary" aria-live="polite">Načítám polohy…</p>
-        <span class="mapLegendStates">● aktivní · zeslabené ukončené či nepotvrzené</span>
+        <span class="mapLegendStates">● aktivní · zeslabené ukončené či nepotvrzené · číslo = skupina výjezdů</span>
         <button id="mapFitBtn" class="btn" type="button">Přiblížit výjezdy</button>
         <button id="mapResetBtn" class="btn" type="button">Celá ČR</button>
       </div>
@@ -607,14 +622,15 @@
       <div class="regionCompareControls">
         <label>Období<select id="regionComparePreset"><option value="today">Dnes</option><option value="yesterday">Včera</option><option value="7" selected>Posledních 7 dní</option><option value="30">Posledních 30 dní</option><option value="month">Kalendářní měsíc</option><option value="custom">Vlastní rozsah</option></select></label>
         <label>Od<input id="regionCompareFrom" type="date"></label><label>Do<input id="regionCompareTo" type="date"></label>
-        <fieldset><legend>Kraje</legend><label><input type="checkbox" data-region-source="stredocesky" checked> Středočeský</label><label><input type="checkbox" data-region-source="praha" checked> Praha</label><label><input type="checkbox" data-region-source="pardubicky" checked> Pardubický</label></fieldset>
+        <fieldset class="regionCompareFieldset"><legend>Kraje</legend><div id="regionCompareChoices" class="regionCompareChoices"></div></fieldset>
         <label>Rozsah<select id="regionCompareMode"><option value="jpo">Zásahy HZS/JPO</option><option value="all">Všechny krizové události</option></select></label>
         <button id="loadRegionComparisonBtn" class="btn primary" type="button">Porovnat kraje</button>
       </div>
-      <p id="regionComparisonPeriod" class="hint"></p>
+      <p id="regionComparisonPeriod" class="hint" role="status"></p>
       <div id="regionComparisonKpis" class="regionComparisonKpis"></div>
-      <div class="regionComparisonCharts"><div><h3>Počet událostí</h3><canvas id="regionComparisonBar" height="160"></canvas></div><div><h3>Vývoj po dnech</h3><canvas id="regionComparisonTrend" height="160"></canvas></div></div>
-      <div id="regionComparisonTypes" class="regionComparisonTypes"></div>
+      <p id="regionComparisonChartNote" class="hint"></p>
+      <div id="regionComparisonCharts" class="regionComparisonCharts" hidden><div><h3>Počet událostí</h3><canvas id="regionComparisonBar" height="160"></canvas></div><div><h3>Vývoj po dnech</h3><canvas id="regionComparisonTrend" height="160"></canvas></div></div>
+      <div id="regionComparisonTypes" class="regionComparisonTypes" hidden></div>
       <div class="tableWrap"><table><thead><tr><th>Kraj</th><th>Celkem</th><th>Průměr/den</th><th>Aktivní</th><th>Ukončené</th><th>Neznámý stav</th><th>Ověřená GPS</th><th>Nejčastější typ</th><th>Změna</th><th>Zdroj</th></tr></thead><tbody id="regionComparisonTable"></tbody></table></div>
       <p id="regionComparisonDisclaimer" class="hint"></p>
     </section>
@@ -1238,9 +1254,10 @@ Události bez souřadnic</div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" integrity="sha384-eXVCORTRlv4FUUgS/xmOyr66XBVraen8ATNLMESp92FKXLAMiKkerixTiBvXriZr" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="event-utils.js?v=pardubicky-detail-1"></script>
-  <script src="app.js?v=pardubicky-detail-1"></script>
+  <script src="event-utils.js?v=regional-2"></script>
+  <script src="app.js?v=regional-2"></script>
 
   
 </div>

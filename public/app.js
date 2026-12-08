@@ -95,6 +95,10 @@ function toggleMasterMute() {
 }
 
 let latestItemsSnapshot = [];
+const MY_AREA_DISTRICT_KEY="fwcz_moje_okoli_okres_v1";
+let activeDistrictFilter="";
+let savedMyAreaDistrict="";
+let myAreaDistrictSuggestions=new Map();
 let latestEventsSource = "all";
 let latestEventsTotalMatching = 0;
 let lastGoodItemsSnapshot = [];
@@ -620,6 +624,21 @@ function normalizeEventCoords(ev) {return FireWatchData.normalizeEvents([ev])[0]
 function normalizeEventsCoords(items) {return FireWatchData.normalizeEvents(items);}
 function hasValidCoords(ev) {return FireWatchData.hasCoords(ev);}
 
+function makeEventMapLayer() {
+  if (typeof L.markerClusterGroup!=="function") return L.layerGroup();
+  return L.markerClusterGroup({
+    maxClusterRadius:56, removeOutsideVisibleBounds:true, showCoverageOnHover:false,
+    disableClusteringAtZoom:16, animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,
+    iconCreateFunction(cluster) {
+      const markers=cluster.getAllChildMarkers();
+      const total=markers.reduce((sum,marker)=>sum+(marker.options.firewatchIncidentCount||1),0);
+      const active=markers.some(marker=>marker.options.firewatchContainsActive);
+      return L.divIcon({className:"fw-event-cluster"+(active?" is-active":""),html:`<span aria-label="${total} událostí">${total}</span>`,
+        iconSize:[38,38],iconAnchor:[19,19]});
+    }
+  });
+}
+
 function initMap() {
   map = L.map("map").setView([49.8, 15.3], 7);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -628,9 +647,9 @@ function initMap() {
   }).addTo(map);
 
   eventSourceLayers = {
-    stredocesky: L.layerGroup(),
-    praha: L.layerGroup(),
-    pardubicky: L.layerGroup()
+    stredocesky: makeEventMapLayer(),
+    praha: makeEventMapLayer(),
+    pardubicky: makeEventMapLayer()
   };
   markersLayer = L.layerGroup(Object.values(eventSourceLayers)).addTo(map);
   mapRegionLayerControl=L.control.layers(null, {
@@ -835,64 +854,131 @@ function formatDuration(min) {
 
 let regionComparisonBarChart = null;
 let regionComparisonTrendChart = null;
-const REGION_COLORS = {stredocesky:"#3b82f6",praha:"#f59e0b",pardubicky:"#22c55e"};
+let regionComparisonPayload = null;
+let regionComparisonRequest = null;
+const REGION_COLORS = {stredocesky:"#60a5fa",praha:"#fbbf24",pardubicky:"#4ade80",plzensky:"#f472b6",vysocina:"#c4b5fd",ustecky:"#22d3ee",jihomoravsky:"#fb923c"};
 
 function regionComparisonDates(preset) {
-  const todayKey = new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const today = new Date(`${todayKey}T00:00:00Z`);
-  const key = date => date.toISOString().slice(0,10);
-  if (preset === "yesterday") { const d=new Date(today.getTime()-86400000); return {from:key(d),to:key(d)}; }
-  if (preset === "today") return {from:todayKey,to:todayKey};
-  if (preset === "month") return {from:`${todayKey.slice(0,7)}-01`,to:todayKey};
-  const days = preset === "30" ? 30 : 7;
-  return {from:key(new Date(today.getTime()-(days-1)*86400000)),to:todayKey};
+  const todayKey=eventLocalDateKey(Date.now());
+  const offset=n=>FireWatchData.calendarDayOffset(todayKey,n);
+  if(preset==="yesterday")return {from:offset(-1),to:offset(-1)};
+  if(preset==="today")return {from:todayKey,to:todayKey};
+  if(preset==="month")return {from:todayKey.slice(0,7)+"-01",to:todayKey};
+  return {from:offset(preset==="30"?-29:-6),to:todayKey};
 }
 
-function selectedComparisonSources() {
-  return [...document.querySelectorAll("[data-region-source]:checked")].map(el=>el.dataset.regionSource);
+function comparisonSourceLabel(r){
+  if(r.coverage==="closed")return "Jen ukončené zásahy";
+  if(r.coverage==="selected")return "Jen vybrané veřejné události";
+  return "Veřejný přehled výjezdů";
+}
+
+function comparisonStateLabel(r){
+  if(r.data_state==="awaiting_esp")return "Čeká na první přenos z ESP";
+  if(r.data_state==="no_period_data")return "Bez údajů za období";
+  if(r.source_freshness==="stale")return "Zdroj nemá čerstvá data";
+  if(r.data_state==="recorded")return "Částečná data za období";
+  return "Evidované události";
+}
+
+function syncComparisonChoices(regions){
+  const host=document.getElementById("regionCompareChoices");
+  if(!host)return;
+  const previous=new Map([...host.querySelectorAll("input")].map(el=>[el.value,el.checked]));
+  if(regions.map(r=>r.source).join("|")===[...previous.keys()].join("|"))return;
+  host.replaceChildren(...regions.map(r=>{
+    const label=document.createElement("label"), input=document.createElement("input");
+    input.type="checkbox"; input.dataset.regionSource=r.source; input.value=r.source;
+    input.checked=previous.get(r.source)??true;
+    label.append(input,document.createTextNode(r.name));return label;
+  }));
 }
 
 function renderRegionComparison(data) {
-  const mode=document.getElementById("regionCompareMode")?.value || "jpo";
-  const allowed=new Set(selectedComparisonSources());
-  const regions=(data.regions||[]).filter(r=>allowed.has(r.source));
-  const metrics=regions.map(r=>({...r,m:r[mode]||r.all}));
+  const mode=document.getElementById("regionCompareMode")?.value||"jpo";
+  const all=Array.isArray(data.regions)?data.regions:[];
+  syncComparisonChoices(all);
+  const allowed=new Set([...document.querySelectorAll("[data-region-source]:checked")].map(el=>el.value));
+  const metrics=all.filter(r=>allowed.has(r.source)).map(r=>({...r,m:r[mode]||r.all||{}}));
+  const values=metrics.filter(r=>Number.isFinite(r.m.total));
+  const comparable=values.filter(r=>r.coverage==="dispatches"&&r.data_state==="available");
+  const number=n=>Number.isFinite(n)?n.toLocaleString("cs-CZ"):"—";
+  const badge=r=>`<span class="regionCoverageBadge" data-coverage="${r.coverage==="closed"?"closed":r.coverage==="selected"?"selected":"dispatch"}">${comparisonSourceLabel(r)}</span>`;
+  const status=r=>escapeHtml(comparisonStateLabel(r));
+  const color=r=>REGION_COLORS[r.source]||"#94a3b8";
   const kpis=document.getElementById("regionComparisonKpis");
-  if(kpis) kpis.innerHTML=metrics.map(({name,source,m,station_data_available})=>`<article class="regionKpi" style="border-left-color:${REGION_COLORS[source]}"><h3>${escapeHtml(name)}</h3><strong>${m.total}</strong> událostí<dl><dt>HZS/JPO</dt><dd>${m.jpo}</dd><dt>Aktivní</dt><dd>${m.open}</dd><dt>Bez GPS</dt><dd>${m.missing_gps}</dd></dl><p class="hint">${station_data_available?"Stanice dostupné pouze pro bezpečné regionální zobrazení.":"Data stanic nejsou zatím k dispozici."}</p></article>`).join("") || `<p>Vyberte alespoň jeden kraj.</p>`;
+  if(kpis)kpis.innerHTML=metrics.map(r=>{
+    const total=number(r.m.total);
+    return `<article class="regionKpi" style="border-left-color:${color(r)}"><h3>${escapeHtml(r.name)}</h3>
+      ${badge(r)}<p class="regionKpiCount">${total==="—"?"<span>Bez údajů</span>":`<strong>${total}</strong> <span>evidovaných událostí</span>`}</p>
+      <p class="hint">${status(r)}</p></article>`;
+  }).join("")||"<p>Vyberte alespoň jeden kraj.</p>";
+  const from=data.period?.start?.slice(0,10), to=data.period?.end?.slice(0,10);
   const table=document.getElementById("regionComparisonTable");
-  if(table) table.innerHTML=metrics.map(({name,m,last_successful_import,station_data_available})=>`<tr><td><b>${escapeHtml(name)}</b><br><span class="hint">${station_data_available?"stanice: dostupné":"stanice: data nejsou k dispozici"}</span></td><td>${m.total}</td><td>${m.avg_per_day.toLocaleString("cs-CZ")}</td><td>${m.open}</td><td>${m.closed}</td><td>${m.unknown}</td><td>${m.verified_gps_percent} %</td><td>${escapeHtml(m.top_type?.name||"—")}</td><td>${m.change_percent==null?"bez srovnávací základny":`${m.change_percent>0?"+":""}${m.change_percent} %`}</td><td class="regionSourceStatus">${last_successful_import?`poslední import<br>${escapeHtml(formatDate(last_successful_import))}`:"zatím bez úspěšného importu"}</td></tr>`).join("");
+  if(table)table.innerHTML=metrics.map(r=>{
+    const {m,last_successful_import:last}=r;
+    const change=r.comparison_available&&Number.isFinite(m.change_percent)?`${m.change_percent>0?"+":""}${number(m.change_percent)} %`:"—";
+    const mapLink=new URLSearchParams({view:"map",source:r.source,...(from&&to?{day:"custom",from,to}:{})});
+    return `<tr><th scope="row"><b>${escapeHtml(r.name)}</b><br>${badge(r)}<br><a class="regionMapLink" href="?${escapeHtml(mapLink.toString())}" aria-label="Zobrazit na mapě: ${escapeHtml(r.name)}">Na mapě</a></th><td>${number(m.total)}</td><td>${number(m.avg_per_day)}</td><td>${number(m.open)}</td><td>${number(m.closed)}</td><td>${number(m.unknown)}</td><td>${Number.isFinite(m.verified_gps_percent)?number(m.verified_gps_percent)+" %":"—"}</td><td>${escapeHtml(m.top_type?.name||"—")}</td><td>${change}</td><td class="regionSourceStatus">${status(r)}${last?`<br>Poslední příjem: ${escapeHtml(formatDate(last))}`:""}</td></tr>`;
+  }).join("")||'<tr><td colspan="10">Není vybraný žádný kraj.</td></tr>';
   const typeBox=document.getElementById("regionComparisonTypes");
-  if(typeBox) typeBox.innerHTML=metrics.map(({name,m})=>`<div><h3>${escapeHtml(name)} – typy</h3>${(m.types||[]).slice(0,6).map(t=>`<div><span>${escapeHtml(t.name)} (${t.count})</span><div class="regionTypeBar"><span style="width:${m.total?Math.round(t.count/m.total*100):0}%"></span></div></div>`).join("")||'<p class="hint">Bez událostí v období.</p>'}</div>`).join("");
-  document.getElementById("regionComparisonDisclaimer").textContent=data.disclaimer||"";
-  document.getElementById("regionComparisonPeriod").textContent=`${data.period?.start||""} až ${String(data.period?.end||"").slice(0,10)} · ${mode==="jpo"?"Zásahy HZS/JPO":"Všechny evidované krizové události"}`;
-  if(typeof Chart!=="undefined"){
-    regionComparisonBarChart?.destroy(); regionComparisonTrendChart?.destroy();
-    const bar=document.getElementById("regionComparisonBar");
-    if(bar) regionComparisonBarChart=new Chart(bar,{type:"bar",data:{labels:metrics.map(r=>r.name),datasets:[{label:"Události",data:metrics.map(r=>r.m.total),backgroundColor:metrics.map(r=>REGION_COLORS[r.source])}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
-    const days=[...new Set(metrics.flatMap(r=>(r.m.days||[]).map(d=>d.day)))].sort();
-    const trend=document.getElementById("regionComparisonTrend");
-    if(trend) regionComparisonTrendChart=new Chart(trend,{type:"line",data:{labels:days,datasets:metrics.map(r=>({label:r.name,data:days.map(day=>r.m.days.find(d=>d.day===day)?.count||0),borderColor:REGION_COLORS[r.source],backgroundColor:REGION_COLORS[r.source],tension:.25}))},options:{responsive:true,scales:{y:{beginAtZero:true,ticks:{precision:0}}}}});
+  if(typeBox){
+    const typeRows=values.filter(r=>Array.isArray(r.m.types)&&r.m.types.length);
+    typeBox.hidden=!typeRows.length;
+    typeBox.innerHTML=typeRows.map(({name,m})=>`<div><h3>${escapeHtml(name)} · typy</h3>${m.types.slice(0,6).map(t=>`<div><span>${escapeHtml(t.name)} (${number(t.count)})</span><div class="regionTypeBar"><span style="width:${m.total&&Number.isFinite(t.count)?Math.max(0,Math.min(100,Math.round(t.count/m.total*100))):0}%"></span></div></div>`).join("")}</div>`).join("");
   }
+  const disclaimer=document.getElementById("regionComparisonDisclaimer");
+  disclaimer.textContent=data.disclaimer||"Srovnáváme záznamy ve FireWatchi, ne všechny zásahy v kraji.";
+  document.getElementById("regionComparisonPeriod").textContent=from&&to?`${from} až ${to} · ${mode==="jpo"?"Zásahy HZS/JPO":"Všechny evidované krizové události"}`:"";
+  const chartNote=document.getElementById("regionComparisonChartNote");
+  const charts=document.getElementById("regionComparisonCharts");
+  const chartReady=comparable.length>0&&typeof Chart!=="undefined";
+  chartNote.textContent=chartReady?"Grafy zahrnují jen kraje s dostupnými srovnatelnými údaji. Částečné zdroje zůstávají v tabulce.":"Pro tento výběr zatím nejsou srovnatelná data do grafu. Záznamy a pokrytí jsou v tabulce.";
+  charts.hidden=!chartReady;
+  regionComparisonBarChart?.destroy();regionComparisonTrendChart?.destroy();
+  regionComparisonBarChart=null;regionComparisonTrendChart=null;
+  if(!chartReady)return;
+  const bar=document.getElementById("regionComparisonBar"), trend=document.getElementById("regionComparisonTrend");
+  const y={beginAtZero:true,ticks:{precision:0}};
+  regionComparisonBarChart=new Chart(bar,{type:"bar",data:{labels:comparable.map(r=>r.name),datasets:[{label:"Evidované události",data:comparable.map(r=>r.m.total),backgroundColor:comparable.map(color)}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{y}}});
+  const days=[...new Set(comparable.flatMap(r=>(r.m.days||[]).map(d=>d.day)))].sort();
+  regionComparisonTrendChart=new Chart(trend,{type:"line",data:{labels:days,datasets:comparable.map(r=>{
+    const counts=new Map((r.m.days||[]).map(d=>[d.day,d.count]));
+    return {label:r.name,data:days.map(day=>counts.get(day)??null),borderColor:color(r),backgroundColor:color(r),spanGaps:false,tension:.2};
+  })},options:{responsive:true,scales:{y}}});
 }
 
 async function loadRegionComparison() {
   const preset=document.getElementById("regionComparePreset")?.value||"7";
   let {from,to}=regionComparisonDates(preset);
   if(preset==="custom"){from=document.getElementById("regionCompareFrom")?.value;to=document.getElementById("regionCompareTo")?.value;}
-  if(!from||!to)return;
-  const response=await fetch(`/api/analytics/regions?start=${encodeURIComponent(from)}&end=${encodeURIComponent(to)}`,{cache:"no-store"});
-  const data=await response.json(); if(!response.ok||!data.ok)throw new Error(data.error||"comparison_failed");
-  renderRegionComparison(data);
+  const status=document.getElementById("regionComparisonPeriod");
+  if(!from||!to||from>to){status.textContent="Vyberte platné období od dřívějšího do pozdějšího data.";return;}
+  regionComparisonRequest?.abort();
+  const request=new AbortController();regionComparisonRequest=request;
+  const card=document.getElementById("regionComparisonCard");
+  card.setAttribute("aria-busy","true");status.textContent="Načítám přehled pokrytí a událostí…";
+  try{
+    const response=await fetch(`/api/analytics/regions?start=${encodeURIComponent(from)}&end=${encodeURIComponent(to)}`,{cache:"no-store",signal:request.signal});
+    const data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||"comparison_failed");
+    if(regionComparisonRequest===request){regionComparisonPayload=data;renderRegionComparison(data);}
+  }catch(error){
+    if(regionComparisonRequest===request&&error.name!=="AbortError"){
+      status.textContent=regionComparisonPayload?"Nové období se nepodařilo načíst. Níže zůstává poslední načtené porovnání.":"Porovnání se nepodařilo načíst.";
+    }
+  }finally{if(regionComparisonRequest===request)card.removeAttribute("aria-busy");}
 }
 
 function wireRegionComparison(){
   const preset=document.getElementById("regionComparePreset");
-  const sync=()=>{const d=regionComparisonDates(preset?.value||"7");const from=document.getElementById("regionCompareFrom"),to=document.getElementById("regionCompareTo");if(preset?.value!=="custom"){if(from)from.value=d.from;if(to)to.value=d.to;}if(from)from.disabled=preset?.value!=="custom";if(to)to.disabled=preset?.value!=="custom";};
-  preset?.addEventListener("change",sync); sync();
-  document.getElementById("loadRegionComparisonBtn")?.addEventListener("click",()=>loadRegionComparison().catch(()=>{document.getElementById("regionComparisonPeriod").textContent="Porovnání se nepodařilo načíst.";}));
-  document.getElementById("regionCompareMode")?.addEventListener("change",()=>loadRegionComparison().catch(()=>{}));
-  document.querySelectorAll("[data-region-source]").forEach(el=>el.addEventListener("change",()=>loadRegionComparison().catch(()=>{})));
-  loadRegionComparison().catch(()=>{});
+  const sync=()=>{const d=regionComparisonDates(preset.value);const from=document.getElementById("regionCompareFrom"),to=document.getElementById("regionCompareTo");if(preset.value!=="custom"){from.value=d.from;to.value=d.to;}from.disabled=to.disabled=preset.value!=="custom";};
+  preset.addEventListener("change",()=>{sync();if(preset.value!=="custom")loadRegionComparison();});sync();
+  document.getElementById("loadRegionComparisonBtn").addEventListener("click",loadRegionComparison);
+  const redraw=()=>{if(regionComparisonPayload)renderRegionComparison(regionComparisonPayload);};
+  document.getElementById("regionCompareMode").addEventListener("change",redraw);
+  document.getElementById("regionCompareChoices").addEventListener("change",redraw);
+  if(new URLSearchParams(location.search).get("view")==="regions"&&!regionComparisonRequest)loadRegionComparison();
 }
 
 function durationPresentation(it) {
@@ -942,6 +1028,7 @@ function buildEventsQuery(filters) {
   if (filters.day && filters.day !== "all") params.set("day", filters.day);
   if (filters.type) params.set("type", filters.type);
   if (filters.city) params.set("city", filters.city);
+  if (filters.district) params.set("district", filters.district);
   if (filters.status && filters.status !== "all") params.set("status", filters.status);
   if (filters.source && filters.source !== "all") params.set("source", filters.source);
   if (filters.day === "custom" && filters.from && filters.to) { params.set("from", filters.from); params.set("to", filters.to); }
@@ -956,6 +1043,7 @@ function buildStatsQuery(filters) {
   if (filters.day && filters.day !== "all") params.set("day", filters.day);
   if (filters.type) params.set("type", filters.type);
   if (filters.city) params.set("city", filters.city);
+  if (filters.district) params.set("district", filters.district);
   if (filters.status && filters.status !== "all") params.set("status", filters.status);
   if (filters.source && filters.source !== "all") params.set("source", filters.source);
   if (filters.day === "custom" && filters.from && filters.to) { params.set("from", filters.from); params.set("to", filters.to); }
@@ -968,6 +1056,7 @@ function buildExportQuery(filters) {
   if (filters.day && filters.day !== "all") params.set("day", filters.day);
   if (filters.type) params.set("type", filters.type);
   if (filters.city) params.set("city", filters.city);
+  if (filters.district) params.set("district", filters.district);
   if (filters.status && filters.status !== "all") params.set("status", filters.status);
   if (filters.source && filters.source !== "all") params.set("source", filters.source);
   if (filters.day === "custom" && filters.from && filters.to) { params.set("from", filters.from); params.set("to", filters.to); }
@@ -1030,6 +1119,7 @@ function getFiltersFromUi() {
     day: document.getElementById("daySelect").value,
     type: document.getElementById("typeSelect").value,
     city: document.getElementById("cityInput").value.trim(),
+    district: activeDistrictFilter,
     status: document.getElementById("statusSelect").value,
     source: document.getElementById("sourceSelect")?.value || "all",
     from: document.getElementById("filterFrom")?.value || "",
@@ -1259,7 +1349,10 @@ const DEFAULT_EVENT_LIST_REGION = "stredocesky";
 
 function eventRegionView(items) {
   const selected = document.getElementById("sourceSelect")?.value;
-  const region = selected && selected !== "all" ? selected : DEFAULT_EVENT_LIST_REGION;
+  const matchingRegion = activeDistrictFilter
+    ? items.find(row=>mapCoverageById.has(row?.source))?.source
+    : null;
+  const region = selected && selected !== "all" ? selected : matchingRegion || DEFAULT_EVENT_LIST_REGION;
   return { region, rows: FireWatchData.eventsForRegion(items, region) };
 }
 
@@ -1411,7 +1504,7 @@ async function loadMapRegionOptions() {
           btn.setAttribute("aria-pressed","false");
           group.appendChild(btn);
         }
-        const layer=L.layerGroup();
+        const layer=makeEventMapLayer();
         eventSourceLayers[source.id]=layer;
         markersLayer?.addLayer(layer);
         mapRegionLayerControl?.addOverlay(layer,"Události · "+escapeHtml(label));
@@ -1584,8 +1677,16 @@ function wireMapWorkbench() {
     mapFocusedEventId=control.dataset.mapFocusId;
     const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (matchMedia("(max-width: 760px)").matches) document.getElementById("map")?.scrollIntoView?.({behavior:reduced?"instant":"smooth",block:"start"});
-    map.setView(marker.getLatLng(),Math.max(map.getZoom(),11),{animate:!reduced});
-    marker.openPopup();
+    if (typeof layer.zoomToShowLayer==="function") {
+      const focusId=mapFocusedEventId;
+      layer.zoomToShowLayer(marker,()=>{
+        const current=mapEventsById.get(focusId);
+        if (mapFocusedEventId===focusId && current?.marker===marker) marker.openPopup();
+      });
+    } else {
+      map.setView(marker.getLatLng(),Math.max(map.getZoom(),11),{animate:!reduced});
+      marker.openPopup();
+    }
     updateMapFocusedIncidentRow();
   });
   document.getElementById("mapMoreIncidents")?.addEventListener("click",()=>{
@@ -1620,16 +1721,30 @@ function renderMap(items, {query}={}) {
   }));
   distinctLayers.forEach(layer=>layer.clearLayers());mapEventPoints=[];mapEventsById=new Map();
   const rows=FireWatchData.normalizeEvents(items);let mapped=0;
+  let previousMarker=null;
+  const clusteredMarkers=new Map();
   for(const group of FireWatchData.groupMapEvents(rows)){
     const it=group.find(FireWatchData.isActive)||group[0];mapped+=group.length;
     const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(FireWatchData.isActive)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
-    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1});
+    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1,
+      firewatchIncidentCount:group.length,firewatchContainsActive:group.some(FireWatchData.isActive)});
     const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(sourceLabel(ev))+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(FireWatchData.isActive(ev)?'active':'closed')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
     marker.bindPopup('<div class="fw-map-popup">'+(group.length>1?'<p>'+group.length+' událostí na stejném místě</p>':'')+popup+'</div>',{maxWidth:340,keepInView:true,autoPanPadding:[16,16]});
     const layer=sourceLayers[it.source] || sourceLayers.stredocesky;
-    marker.addTo(layer);mapEventPoints.push([it.lat,it.lon]);
+    if (typeof layer.addLayers==="function") {
+      const batch=clusteredMarkers.get(layer) || [];
+      batch.push(marker);
+      clusteredMarkers.set(layer,batch);
+    } else marker.addTo(layer);
+    mapEventPoints.push([it.lat,it.lon]);
     for (const event of group) mapEventsById.set(String(event.id),{marker,layer});
-    if(popupPoint===it.lat+'|'+it.lon){
+    if(popupPoint===it.lat+'|'+it.lon) previousMarker={marker,layer};
+  }
+  for(const [layer,batch] of clusteredMarkers) layer.addLayers(batch);
+  if(previousMarker) {
+    const {marker,layer}=previousMarker;
+    // Do not pan or uncluster the map during automatic refresh.
+    if (!layer.getVisibleParent || layer.getVisibleParent(marker)===marker) {
       marker.openPopup();
       const popup=marker.getPopup()?.getElement()?.querySelector('.fw-map-popup');if(popup)popup.scrollTop=popupScroll;
     }
@@ -2100,6 +2215,7 @@ async function loadAll(options = {}) {
 
     // snapshot pro audio souhrn
     latestItemsSnapshot = items;
+    collectMyAreaDistricts(items);
     latestStatsSnapshot = statsJson;
     window.latestItemsSnapshot = items;
     window.latestStatsSnapshot = statsJson;
@@ -2158,6 +2274,8 @@ async function loadAll(options = {}) {
 }
 
 function resetFilters() {
+  activeDistrictFilter="";
+  updateMyAreaControls();
   const dayEl = document.getElementById("daySelect");
   if (dayEl) dayEl.value = "today";
   document.getElementById("typeSelect").value = "";
@@ -2910,6 +3028,7 @@ function setWorkspaceView(name,{updateUrl=true,focus=false}={}) {
   document.querySelectorAll(".fwSidebarNav [data-workspace]").forEach(button=>{const active=button.dataset.workspace===name;button.classList.toggle("is-active",active);button.setAttribute("aria-current",active?"page":"false");});
   updateWorkspaceContext();
   updateMapWorkbenchControls();
+  if(name==="regions"&&!regionComparisonPayload&&!regionComparisonRequest)loadRegionComparison();
   safeInvalidateMap();
   if(updateUrl) syncUrlWithFilters();
   if(focus){window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});document.getElementById("workspaceTitle")?.focus?.({preventScroll:true});}
@@ -2920,13 +3039,15 @@ function syncUrlWithFilters() {
   if(currentWorkspaceView!=="overview")params.set("view",currentWorkspaceView);
   if(f.day!=="today")params.set("day",f.day);
   if(f.day==="custom"&&f.from&&f.to){params.set("from",f.from);params.set("to",f.to);}
-  if(f.type)params.set("type",f.type);if(f.city)params.set("q",f.city);if(f.status!=="all")params.set("status",f.status);if(f.source!=="all")params.set("source",f.source);if(f.month)params.set("month",f.month);
+  if(f.type)params.set("type",f.type);if(f.city)params.set("q",f.city);if(f.district)params.set("district",f.district);if(f.status!=="all")params.set("status",f.status);if(f.source!=="all")params.set("source",f.source);if(f.month)params.set("month",f.month);
   history.replaceState(null,"",`${location.pathname}${params.size?`?${params}`:""}`);
   renderActiveFilterChips();
 }
 function restoreUiFromUrl() {
   const p=new URLSearchParams(location.search),set=(id,value,allowed)=>{const el=document.getElementById(id);if(el&&value&&(!allowed||allowed.includes(value)))el.value=value;};
   set("daySelect",p.get("day"),["today","yesterday","last7","last30","custom","all"]);set("typeSelect",p.get("type"));set("cityInput",p.get("q"));set("statusSelect",p.get("status"),["all","open","closed"]);set("sourceSelect",p.get("source"),["all",...mapCoverageById.keys()]);set("monthInput",p.get("month"));set("filterFrom",p.get("from"));set("filterTo",p.get("to"));
+  activeDistrictFilter=FireWatchData.cleanDistrict(p.get("district"));
+  updateMyAreaControls();
   return WORKSPACE_VIEWS[p.get("view")]?p.get("view"):"overview";
 }
 function toggleCustomDateFields() {
@@ -2940,7 +3061,72 @@ function renderActiveFilterChips() {
   if(f.status!=="all")chips.push({key:"status",label:`Stav: ${f.status==="open"?"aktivní":"ukončené"}`});
   if(f.type)chips.push({key:"type",label:`Typ: ${document.getElementById("typeSelect")?.selectedOptions[0]?.textContent||f.type}`});
   if(f.city)chips.push({key:"city",label:`Hledání: ${f.city}`});
+  if(f.district)chips.push({key:"district",label:`Okres: ${f.district}`});
   box.innerHTML=chips.map((chip,index)=>`<button type="button" class="filterChip" data-filter-key="${chip.key}" ${index===0&&chip.key==="day"?'data-period-chip="true"':''}>${escapeHtml(chip.label)}${chip.key==="day"&&f.day==="today"?'':' <span aria-hidden="true">×</span>'}</button>`).join("");
+}
+
+function collectMyAreaDistricts(items) {
+  for (const item of items) {
+    const district=FireWatchData.cleanDistrict(item.district_text);
+    if (district && myAreaDistrictSuggestions.size<100) myAreaDistrictSuggestions.set(FireWatchData.districtKey(district),district);
+  }
+  const list=document.getElementById("myAreaDistrictOptions");
+  if (list) list.replaceChildren(...[...myAreaDistrictSuggestions.values()].sort((a,b)=>a.localeCompare(b,"cs")).map(d=>new Option(d,d)));
+}
+
+function updateMyAreaControls() {
+  const button=document.getElementById("myAreaToggle");
+  if (!button) return;
+  const isSavedActive=!!savedMyAreaDistrict && FireWatchData.districtKey(activeDistrictFilter)===FireWatchData.districtKey(savedMyAreaDistrict);
+  button.setAttribute("aria-pressed",String(isSavedActive));
+  button.textContent=savedMyAreaDistrict ? `◎ Moje okolí: ${savedMyAreaDistrict}` : "◎ Moje okolí";
+}
+
+function setMyAreaFilter(value,{allRegions=false}={}) {
+  activeDistrictFilter=FireWatchData.cleanDistrict(value);
+  if (activeDistrictFilter && allRegions) {
+    const source=document.getElementById("sourceSelect");
+    if (source) source.value="all";
+    renderHzsStations();
+  }
+  updateMyAreaControls();
+  updateMapWorkbenchControls();
+  renderActiveFilterChips();
+  syncUrlWithFilters();
+  if(inFlight) eventRegionReloadPending=true;
+  else loadAll();
+}
+
+function wireMyAreaFilter() {
+  const toggle=document.getElementById("myAreaToggle");
+  const edit=document.getElementById("myAreaEdit");
+  const form=document.getElementById("myAreaForm");
+  const input=document.getElementById("myAreaDistrict");
+  const error=document.getElementById("myAreaError");
+  if (!toggle || !edit || !form || !input || !error) return;
+  try {savedMyAreaDistrict=FireWatchData.cleanDistrict(localStorage.getItem(MY_AREA_DISTRICT_KEY));} catch {}
+  const show=()=>{
+    form.hidden=false;edit.setAttribute("aria-expanded","true");
+    input.value=savedMyAreaDistrict;error.textContent="";input.focus();
+  };
+  const hide=()=>{form.hidden=true;edit.setAttribute("aria-expanded","false");};
+  toggle.addEventListener("click",()=>{
+    if (!savedMyAreaDistrict) {show();return;}
+    const same=FireWatchData.districtKey(activeDistrictFilter)===FireWatchData.districtKey(savedMyAreaDistrict);
+    setMyAreaFilter(same?"":savedMyAreaDistrict,{allRegions:true});
+  });
+  edit.addEventListener("click",()=>form.hidden?show():hide());
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    const district=FireWatchData.cleanDistrict(input.value);
+    if (!district) {error.textContent="Zadejte platný název okresu.";input.focus();return;}
+    savedMyAreaDistrict=district;
+    try {localStorage.setItem(MY_AREA_DISTRICT_KEY,district);} catch {}
+    hide();
+    setMyAreaFilter(district,{allRegions:true});
+    toggle.focus();
+  });
+  updateMyAreaControls();
 }
 
 function wireProfessionalLayout() {
@@ -2957,7 +3143,7 @@ function wireProfessionalLayout() {
   const filters=document.getElementById("mainFilters"),filterToggle=document.getElementById("filterToggleBtn");
   filterToggle?.addEventListener("click",()=>{const open=filters.classList.toggle("isOpen");filterToggle.setAttribute("aria-expanded",String(open));filterToggle.textContent=open?"Skrýt filtry":"Upravit filtry";});
   document.getElementById("daySelect")?.addEventListener("change",()=>{toggleCustomDateFields();updateWorkspaceContext();renderActiveFilterChips();});
-  document.getElementById("activeFilterChips")?.addEventListener("click",event=>{const key=event.target.closest("[data-filter-key]")?.dataset.filterKey;if(!key)return;if(key==="day"&&getFiltersFromUi().day==="today")return;const ids={day:"daySelect",source:"sourceSelect",status:"statusSelect",type:"typeSelect",city:"cityInput"};const defaults={day:"today",source:"all",status:"all",type:"",city:""};document.getElementById(ids[key]).value=defaults[key];toggleCustomDateFields();loadAll();});
+  document.getElementById("activeFilterChips")?.addEventListener("click",event=>{const key=event.target.closest("[data-filter-key]")?.dataset.filterKey;if(!key)return;if(key==="district"){setMyAreaFilter("");return;}if(key==="day"&&getFiltersFromUi().day==="today")return;const ids={day:"daySelect",source:"sourceSelect",status:"statusSelect",type:"typeSelect",city:"cityInput"};const defaults={day:"today",source:"all",status:"all",type:"",city:""};document.getElementById(ids[key]).value=defaults[key];toggleCustomDateFields();loadAll();});
   let searchTimer;document.getElementById("cityInput")?.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{renderActiveFilterChips();},250);});
   window.addEventListener("popstate",()=>{const view=restoreUiFromUrl();toggleCustomDateFields();setWorkspaceView(view,{updateUrl:false});loadAll();});
 }
@@ -4548,6 +4734,7 @@ initLandingPage();
 wireProfessionalLayout();
 wireEventRegionPickers();
 wireMapWorkbench();
+wireMyAreaFilter();
 wireManualEventEditor();
 wireManualCreateAndDiagnostics();
 wireDurationAdminButtons();

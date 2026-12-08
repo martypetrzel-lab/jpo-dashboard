@@ -38,3 +38,22 @@ test('regional coverage distinguishes empty data, partial sources and closed-onl
  assert.equal(context.regionAwaitingFirstEsp('praha'),false);
  assert.match(context.mapCoverageText('praha'),/ne úplný seznam výjezdů HZS.*Poslední přenos z ESP/);
 });
+
+test('actual renderer batches markers into the regional cluster layer and counts incidents',()=>{
+ const {context,layer}=setup();
+ let batches=0;
+ layer.addLayers=function(markers){batches++;this.markers.push(...markers);};
+ context.renderMap(rows);
+ assert.equal(batches,1);
+ assert.equal(layer.markers.length,1);
+ assert.equal(layer.markers[0].options.firewatchIncidentCount,2);
+ assert.equal(layer.markers[0].options.firewatchContainsActive,true);
+ layer.markers[0].openPopup();
+ layer.markers[0].popup.scrollTop=92;
+ layer.getVisibleParent=marker=>marker;
+ context.renderMap(rows);
+ assert.equal(layer.markers[0].popup.scrollTop,92);
+ layer.getVisibleParent=()=>({cluster:true});
+ context.renderMap(rows);
+ assert.equal(layer.markers[0].opened,false,'automatic refresh must not uncluster the map');
+});
