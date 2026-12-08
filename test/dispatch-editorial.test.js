@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {app} from '../server.js';
+import {collectEditorialLinks,draftFromArticle,linkForPublication,ensureEditorialSchema,makeDispatchEditorial} from '../dispatch-editorial.js';
+
+const url='https://hzscr.gov.cz/stredocesky-kraj/pozar-haly-v-osove-test';
+const city={city_text:'Osov',event_type:'fire',occurred_at:'2026-12-07T23:15:00Z'};
+const article=(lead='Dne 8. prosince 2026 bylo přijato oznámení o požáru haly v obci Osov.',details='Požár se podařilo lokalizovat.')=>
+  `<main><div><div><h1>Požár haly v Osově</h1></div><p>${lead}</p><section id="article-chapter-content"><p>${details}</p></section></div></main>`;
+const index=`<main><h3><a href="${url}">Požár haly v Osově</a></h3><h3><a href="https://example.test/pozar-haly-v-osove-test">Požár haly v Osově</a></h3><h3><a href="/stredocesky-kraj/pozar-haly-v-kladne-test">Požár haly v Kladně</a></h3></main>`;
+
+test('requires a central HZS article matching date, municipality and type; localization is not closure',()=>{
+  assert.deepEqual(collectEditorialLinks(index,city),[url]);
+  const draft=draftFromArticle(city,url,article());
+  assert.equal(draft.title,'Požár · Osov');
+  assert.match(draft.text,/lokalizaci/);
+  assert.match(draft.text,/Neznamená to ukončení/);
+  assert.doesNotMatch(draft.text,/likvidaci/);
+  assert.equal(draftFromArticle(city,url,article('Dne 7. prosince 2026 došlo k požáru v obci Osov.')),null);
+  assert.equal(draftFromArticle(city,url,article('Dne 8. prosince 2026 došlo k požáru v obci Kladno.')),null);
+  assert.equal(draftFromArticle({...city,event_type:'traffic'},url,article()),null);
+  assert.equal(draftFromArticle(city,'https://evil.test/article',article()),null);
+});
+test('source links must be original public HZS articles or accepted Facebook permalinks',()=>{
+  for(const bad of [{},'javascript:alert(1)','https://hzscr.gov.cz.evil.test/stredocesky-kraj/fake-article','https://user@hzscr.gov.cz/stredocesky-kraj/fake-article','https://www.facebook.com/l.php?u=bad','http://hzscr.gov.cz/stredocesky-kraj/fake-article','https://127.0.0.1/admin']){
+    assert.equal(linkForPublication(bad),null);
+  }
+  assert.equal(linkForPublication(url),url);
+  assert.ok(linkForPublication('https://www.facebook.com/jsdh.example/posts/pfbidArticle'));
+});
+test('public endpoint only sees approved revisions; duplicates and non-pilot regions are blocked',async()=>{
+  const db=new PGlite(), seen=[];
+  try{
+    await db.exec(`CREATE TABLE events (
+      id text PRIMARY KEY, source text, city_text text, district_text text, event_type text,
+      is_jpo_event bool, source_kind text, verified_alarm_level int, first_seen_at timestamptz,
+      registered_at timestamptz, reported_at text, start_time_source text, start_time_iso text, status_text text);
+      INSERT INTO events VALUES('central','stredocesky','Osov','Beroun','fire',true,'esp',3,'2026-12-07T23:15:00Z',null,null,null,null,'ACTIVE'),
+      ('outside','praha','Osov','Beroun','fire',true,'esp',3,'2026-12-07T23:15:00Z',null,null,null,null,'ACTIVE');`);
+    await ensureEditorialSchema(db);
+    await ensureEditorialSchema(db);
+    let responseArticle=article();
+    const service=makeDispatchEditorial(db,{fetcher:async(req,opts)=>{
+      seen.push(req);assert.equal(opts.redirect,'error');
+      return new Response(req===url?responseArticle:index,{headers:{'content-type':'text/html'}});
+    }});
+    const before=(await db.query('SELECT * FROM events ORDER BY id')).rows;
+    assert.equal(await service.research('outside'),null);
+    const res=await service.research('central');
+    assert.equal(res.found,true);assert.equal(seen.length,2);
+    assert.deepEqual(await service.listPublic(),[]);
+    const row=(await service.listAdmin('Osov'))[0];
+    const request={...row.draft,reviewed:true,revision:row.revision};
+    assert.equal(await service.publish('central',{...request,reviewed:false}),null);
+    assert.equal(await service.publish('central',{...request,revision:'a'.repeat(64)}),null);
+    assert.equal(await service.publish('outside',{...request,revision:null}),null);
+    assert.ok(await service.publish('central',request));
+    assert.equal(await service.publish('central',request),null);
+    let rows=await service.listPublic('central');
+    assert.equal(rows[0].published.length,1);assert.equal(rows[0].draft,undefined);
+    responseArticle=article(undefined,'Velitel zásahu ohlásil likvidaci požáru.');
+    await service.research('central');
+    assert.equal((await service.listPublic())[0].published.length,1);
+    const update=(await service.listAdmin('Osov'))[0];
+    assert.ok(await service.publish('central',{...update.draft,revision:update.revision,reviewed:true}));
+    assert.equal((await service.listPublic())[0].published.length,2);
+    await db.exec(`INSERT INTO events SELECT 'competing',source,city_text,district_text,event_type,is_jpo_event,source_kind,verified_alarm_level,first_seen_at,registered_at,reported_at,start_time_source,start_time_iso,status_text FROM events WHERE id='central'`);
+    assert.deepEqual(await service.research('central'),{found:false,ambiguous:true});
+    assert.equal((await service.listAdmin('central'))[0].draft,null);
+    assert.equal((await service.listPublic())[0].published.length,2);
+    assert.ok(await service.withdraw('central'));assert.deepEqual(await service.listPublic(),[]);
+    assert.deepEqual((await db.query("SELECT * FROM events WHERE id<>'competing' ORDER BY id")).rows,before);
+  }finally{await db.close();}
+});
+test('actual HTTP routes reject anonymous editorial reads and mutations, and new view is served',async()=>{
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+server.address().port;
+  try{
+    const page=await (await fetch(base+'/?view=dispatchStories')).text();
+    assert.match(page,/id="dispatchStoriesCard"/);
+    assert.match(page,/Zprávy ze zásahů/);
+    assert.equal((await fetch(base+'/dispatch-stories.js')).status,200);
+    assert.equal((await fetch(base+'/api/admin/dispatch-stories')).status,401);
+    for(const action of ['research','publish','withdraw']){
+      assert.equal((await fetch(base+'/api/admin/dispatch-stories/central/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+    }
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

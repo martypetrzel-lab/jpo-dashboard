@@ -1,0 +1,8 @@
+# Zprávy ze zásahů (pilot pro Středočeský kraj)
+
+- Veřejná záložka pod Reporty a archiv: `/?view=dispatchStories`. Správce vidí sekci **Redakce: dohledávání a publikace**. Ve výchozím stavu nabízí nedávné zásahy s ověřeným stupněm II, III nebo zvláštním stupněm a již dohledávané události. Další lze najít obcí nebo ID.
+- Běh kontroluje nanejvýš čtyři nedávné kandidáty každých deset minut, opakování jednoho zásahu nejdřív po dvaceti minutách. Používá pouze veřejné zpravodajství HZS Středočeského kraje, nikoli oficiální výjezdový kanál určený pro ESP. Vzdálené URL mají pevný povolený původ a tvar; dokládají návrh, nic nespouštějí. Výrazně úsporná kontrola bez externího AI klíče.
+- Shoda obce, místního data a typu je podklad pro ruční ověření, nikoli oficiální propojení databází. Dvě možné události či dva odpovídající články potlačí nevydaný návrh. Chybějící nebo starší článek lze zpracovat ručně, s doloženým odkazem.
+- Správce upraví text, otevře zdroj a potvrdí kontrolu. Až stisk **Zveřejnit na webu** přidá veřejný záznam do časové osy. Případná chyba se dá stáhnout z webu; stažení vyprázdní veřejnou časovou osu, nesmaže výjezd. Návrh není veřejný. Další schválené aktualizace se přidávají k témuž výjezdu.
+- Veřejný odkaz na originální příspěvek lze přidat ručně. Pilot nepřebírá ani nestahuje fotografie, nečte cizí profily automaticky a nic neodesílá na Facebook. Tlačítko kopíruje text do schránky. Ranní přehled a příjem ESP se nemění.
+- Samostatná tabulka `dispatch_editorial` má vazbu na existující výjezd, samotné údaje výjezdu se nemění. `DISPATCH_EDITORIAL_AUTO=0` vypíná automatické dohledávání bez odstranění záložky nebo publikovaných zpráv. Zápisy chrání existující přihlášení správce a kontrola původu požadavků.

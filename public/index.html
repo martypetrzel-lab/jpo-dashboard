@@ -20,7 +20,7 @@
 
   <link rel="stylesheet" href="styles.css" />
 
-  <link rel="stylesheet" href="interface.css" />
+  <link rel="stylesheet" href="interface.css?v=dispatch-stories-1" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="responsive.css?v=map-focus-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
@@ -36,6 +36,7 @@
     <nav class="fwSidebarNav" aria-label="FireWatch navigace">
       <button type="button" data-workspace="overview" data-scroll-target="commandOverviewCard" class="is-active">Přehled</button>
       <button type="button" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
+      <button type="button" data-workspace="dispatchStories" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
       <button type="button" class="supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
       <button type="button" class="adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
     </nav>
@@ -57,6 +58,7 @@
     <nav class="fwSecondaryMobileNav" aria-label="Další části FireWatch">
       <button type="button" class="btn" data-workspace="overview" data-scroll-target="commandOverviewCard">Přehled</button>
       <button type="button" class="btn" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
+      <button type="button" class="btn" data-workspace="dispatchStories" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
       <button type="button" class="btn supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
       <button type="button" class="btn adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
     </nav>
@@ -731,6 +733,7 @@
         <div class="hint">Denní / týdenní / měsíční snapshoty pro zpětné zobrazení a tisk</div>
       </div>
 
+      <button type="button" class="btn quickJump" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
       <div class="archiveTabs" role="group" aria-label="Typ souhrnu">
         <button class="btn" data-archive-type="day" aria-pressed="true">Denní</button><button class="btn" data-archive-type="week" aria-pressed="false">Týdenní</button><button class="btn" data-archive-type="month" aria-pressed="false">Měsíční</button>
       </div>
@@ -751,6 +754,23 @@
 
 
     
+    <section id="dispatchStoriesCard" class="card reportsArchiveCard" hidden>
+      <div class="cardHeader">
+        <h2>Zprávy ze zásahů</h2>
+        <div class="hint">Potvrzené informace s odkazy na původní zdroje. Pilot pro Středočeský kraj.</div>
+      </div>
+      <div id="dispatchStoriesList" class="reportsList" aria-live="polite"></div>
+      <details class="adminOnly reportAuthorControls" id="dispatchStoryAdmin" style="display:none">
+        <summary>Redakce: dohledávání a publikace</summary>
+        <form id="dispatchStorySearch" class="archiveFilters">
+          <label>Najít výjezd<input name="q" type="search" maxlength="100" placeholder="Obec nebo ID výjezdu" /></label>
+          <button type="submit" class="btn">Vyhledat</button>
+        </form>
+        <p id="dispatchStoryStatus" class="hint" role="status"></p>
+        <div id="dispatchStoryQueue" class="reportsList"></div>
+      </details>
+    </section>
+
     <section id="manualEventQuickCard" class="card manualEventQuickCard adminOnly">
       <div class="cardHeader">
         <h2>Ruční úprava události</h2>
@@ -1269,7 +1289,8 @@ Události bez souřadnic</div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-focus-1"></script>
-  <script src="app.js?v=map-focus-1"></script>
+  <script src="dispatch-stories.js?v=1"></script>
+  <script src="app.js?v=dispatch-stories-1"></script>
 
   
 </div>
