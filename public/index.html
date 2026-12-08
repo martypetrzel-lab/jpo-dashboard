@@ -775,7 +775,7 @@
     <section id="dispatchStoriesCard" class="card reportsArchiveCard" hidden>
       <div class="cardHeader">
         <h2>Zprávy ze zásahů</h2>
-        <div class="hint">Potvrzené informace s odkazy na původní zdroje. Pilot pro Středočeský kraj.</div>
+        <div class="hint">Samostatné zprávy krajských HZS a redakční aktualizace k výjezdům FireWatch.</div>
       </div>
       <details class="reportAuthorControls" id="dispatchStoryAdmin" hidden>
         <summary class="btn">Redakce: dohledávání a publikace</summary>
@@ -792,6 +792,17 @@
         <p id="dispatchStoryStatus" class="hint" role="status"></p>
         <div id="dispatchStoryQueue" class="reportsList"></div>
       </details>
+      <section id="hzsRegionalNews" aria-labelledby="hzsRegionalNewsTitle">
+        <h3 id="hzsRegionalNewsTitle">Zpravodajství krajských HZS</h3>
+        <p class="hint">Krátké souhrny z oficiálních článků. Zprávy se zobrazují i bez odpovídajícího výjezdu na FireWatch a nezapočítávají se do statistik.</p>
+        <div class="archiveFilters">
+          <label>Kraj<select id="hzsNewsRegion"><option value="">Všechny kraje</option></select></label>
+          <button type="button" class="btn" id="hzsNewsRefresh">Obnovit zprávy HZS</button>
+        </div>
+        <p id="hzsNewsStatus" class="hint" role="status"></p>
+        <div id="hzsNewsList" class="reportsList"></div>
+      </section>
+      <h3 id="pairedDispatchHeading">Aktualizace k výjezdům FireWatch</h3>
       <div id="dispatchStoriesList" class="reportsList" aria-live="polite"></div>
     </section>
 
@@ -1328,7 +1339,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-area-reference-1"></script>
-  <script src="dispatch-stories.js?v=pkr-review-1"></script>
+  <script src="dispatch-stories.js?v=hzs-regional-news-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
   <script src="live-tab.js?v=1"></script>
   <script src="app.js?v=esp-battery-admin-sections-1"></script>
