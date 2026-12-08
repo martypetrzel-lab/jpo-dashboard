@@ -55,3 +55,17 @@ test('map list uses the same displayed current alarm; invalid or missing editor 
  assert.match(context.alarmLevelBadge({...osov,editorial_alarm:null}),/III\. stupeň poplachu/);
  assert.match(context.alarmLevelBadge({...osov,editorial_alarm:{level:1,label:'<test>'}}),/&lt;test&gt;/);
 });
+
+test('all event cards and rows display either the recorded alarm or an explicit neutral missing value',()=>{
+ const {context,nodes}=harness();
+ const missing={...osov,alarm_level:0,alarm_level_text:null,editorial_alarm:null,is_major_event:false};
+ context.renderTable([missing]);
+ for(const html of [nodes.eventsTbody.children[0].innerHTML,nodes.eventsMobileList.innerHTML]){
+  assert.match(html,/Stupeň neuveden/);
+  assert.doesNotMatch(html,/alarm-low|I\. stupeň/);
+ }
+ assert.match(context.alarmLevelBadge({...missing,alarm_level:1}),/I\. stupeň/);
+ assert.match(context.alarmLevelBadge({...missing,alarm_level:4}),/Zvláštní stupeň/);
+ assert.match(context.alarmLevelBadge({...missing,alarm_level:9}),/Stupeň neuveden/);
+ assert.match(context.alarmLevelBadge({...missing,is_jpo_event:false}),/Nevztahuje se/);
+});
