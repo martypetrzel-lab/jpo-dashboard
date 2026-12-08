@@ -24,7 +24,12 @@ test('only one publish claim per date across processes, and wrong identities are
   try{
     await pool.query(`INSERT INTO events(id,title,link,source,source_kind,event_type,first_seen_at,pub_date)
       VALUES ('y','incident','https://example.test/event','stredocesky','esp','fire','2026-12-08T11:00:00Z','2026-12-09T05:30:00Z')`);
-    assert.deepEqual((await readFacebookDailyRows(pool,day,'2026-12-09')).map(x=>x.id),['y']);
+    await pool.query(`INSERT INTO events(id,title,link,source,source_kind,event_type,first_seen_at,pub_date,verified_alarm_level,normalized_status,is_closed,last_seen_at)
+      VALUES ('carry','incident','https://example.test/event','stredocesky','esp','fire','2026-12-07T10:00:00Z','2026-12-08T11:00:00Z',3,'active',false,NOW()),
+      ('stale','incident','https://example.test/event','stredocesky','esp','fire','2026-12-07T10:00:00Z','2026-12-08T11:00:00Z',3,'active',false,NOW()-INTERVAL '3 hours'),
+      ('closed','incident','https://example.test/event','stredocesky','esp','fire','2026-12-07T10:00:00Z','2026-12-08T11:00:00Z',3,'completed',true,NOW()),
+      ('unknown','incident','https://example.test/event','stredocesky','esp','fire','2026-12-07T10:00:00Z','2026-12-08T11:00:00Z',3,'unknown',false,NOW())`);
+    assert.deepEqual((await readFacebookDailyRows(pool,day,'2026-12-09')).map(x=>[x.id,x.carryover]),[['y',false],['carry',true]]);
     await pool.query(`INSERT INTO ingest_log (source,created_at)
       SELECT 'esp32_firewatch_v1', ts FROM generate_series('2026-12-07T23:00:00Z'::timestamptz,'2026-12-08T22:00:00Z'::timestamptz, INTERVAL '1 hour') ts`);
     const calls=[];const logs=[];
@@ -47,4 +52,21 @@ test('only one publish claim per date across processes, and wrong identities are
     assert.equal(calls.length,3);
     assert.match(logs[2],/skipped_sparse_data/);
   }finally{await db.close();}
+});
+
+test('detailed examples are derived from supported types and municipality only; carryover is not added',()=>{
+ const rows=[
+  {...incident,city_text:'Hradištko',title:'požár - nízké budovy - Hradištko - tajné číslo 123'},
+  {...incident,id:'b',source:'ustecky',event_type:'hazmat',subtype:'Technická pomoc',city_text:'Hoštka',title:'Technická pomoc – Hoštka – Odstranění stromu z komunikace.'},
+  {...incident,id:'c',city_text:'Soukromá ulice 123',title:'never publish raw title'},
+  {...incident,id:'transport',city_text:'Lysá nad Labem',event_type:'rescue',title:'sensitive rescue'},
+  {...incident,id:'osov',city_text:'Osov',title:'požár - průmyslové objekty, sklady - Osov',carryover:true,verified_alarm_level:3},
+  {...incident,id:'bad',city_text:'Jiná obec',carryover:true,alarm_level:3}
+ ];
+ const text=formatFacebookDaily(day,rows);
+ assert.match(text,/Evidované zásahy: 4/);
+ assert.match(text,/Hoštka: Odstranění stromu z komunikace/);
+ assert.match(text,/Hradištko: Požár nízké budovy/);
+ assert.match(text,/Pokračující zásahy z dřívějška[\s\S]*Osov: Požár průmyslového objektu, III\. stupeň/);
+ assert.doesNotMatch(text,/tajné|123|Lysá|sensitive|Jiná obec/);
 });

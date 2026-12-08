@@ -18,26 +18,82 @@ export function facebookDailyWindow(now=new Date()){
   return {day,today};
 }
 
+const localDayName=new Intl.DateTimeFormat('cs-CZ',{timeZone:'UTC',weekday:'long'});
+const singleTypes={fire:'Požár',traffic:'Dopravní nehoda',tech:'Technická pomoc',rescue:'Záchrana osob nebo zvířat',hazmat:'Únik nebezpečných látek',false_alarm:'Planý poplach'};
+const categoryOfSubtype=new Map([
+  ['požár','fire'],['dopravní nehoda','traffic'],['technická pomoc','tech'],['záchrana osob a zvířat','rescue'],
+  ['únik nebezpečných látek','hazmat'],['planý poplach','false_alarm']
+]);
+function publishedType(row){
+  // These adapters store the primary source category as subtype. Prefer it
+  // over an incident keyword found in the longer title.
+  if(['vysocina','ustecky','jihomoravsky','plzensky'].includes(row.source)){
+    const category=categoryOfSubtype.get(String(row.subtype||'').trim().toLowerCase());
+    if(category)return category;
+  }
+  return Object.hasOwn(types,row.event_type)?row.event_type:'other';
+}
+function publicCity(row){
+  const city=String(row.city_text||'').trim();
+  return city.length>=2&&city.length<=65&&/^\p{Lu}[\p{L}\p{M} .–-]*$/u.test(city)?city:null;
+}
+function incidentSummary(row){
+  const kind=publishedType(row);
+  const title=String(row.title||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
+  if(kind==='tech'&&/odstraneni stromu|spadly strom/.test(title))return 'Odstranění stromu z komunikace';
+  if(kind==='hazmat'&&/provoznich kapalin/.test(title))return 'Likvidace uniklých provozních kapalin';
+  if(kind==='fire'){
+    if(/kompost/.test(title))return 'Požár kompostu';
+    if(/prumyslove objekt/.test(title))return 'Požár průmyslového objektu';
+    if(/nizke budovy/.test(title))return 'Požár nízké budovy';
+  }
+  return singleTypes[kind]||null;
+}
+const gradeName=level=>({2:'II. stupeň poplachu',3:'III. stupeň poplachu',4:'zvláštní stupeň poplachu'})[level];
+
 export function formatFacebookDaily(day,rows){
-  const incidents=new Map();
+  const incidents=new Map(),continued=new Map();
   for(const row of rows){
-    if(row?.id&&row.is_jpo_event!==false&&Object.hasOwn(labels,row.source)&&row.source_kind!=='manual')
-      incidents.set(String(row.id),row);
+    if(row?.id&&row.is_jpo_event!==false&&Object.hasOwn(labels,row.source)&&row.source_kind!=='manual'){
+      if(row.carryover===true){
+        if(gradeName(row.verified_alarm_level)&&publicCity(row)&&incidentSummary(row))continued.set(String(row.id),row);
+      }else incidents.set(String(row.id),row);
+    }
   }
   if(!incidents.size)return null;
   const regions=new Map(),counts=new Map();
   for(const row of incidents.values()){
     regions.set(row.source,1+(regions.get(row.source)||0));
-    const key=Object.hasOwn(types,row.event_type)?row.event_type:'other';
+    const key=publishedType(row);
     counts.set(key,1+(counts.get(key)||0));
   }
+  const date=new Date(day+'T00:00:00Z');
+  const top=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
   const lines=[
-    `🚒 FireWatch CZ | ${displayDay.format(new Date(day+'T00:00:00Z'))}`,
-    `Evidované zásahy: ${incidents.size}`,
-    [...regions].map(([key,n])=>`${labels[key]}: ${n}`).join(' · ')
+    `🚒 FireWatch CZ | Přehled zásahů • ${localDayName.format(date)} ${displayDay.format(date)}`,
+    `Evidované zásahy: ${incidents.size}\n`+top.map(([key,n])=>`${types[key]||'Ostatní události'}: ${n}`).join(' · '),
+    '📍 Podle krajů\n'+[...regions].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+      .map(([key,n])=>`${labels[key]}: ${n}`).join(' · ')
   ];
-  const top=[...counts].filter(([key])=>key!=='other').sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3);
-  if(top.length)lines.push('Nejčastější: '+top.map(([key,n])=>`${types[key]} (${n})`).join(', ')+'.');
+  const examples=[],seen=new Set();
+  const preference={fire:0,hazmat:1,tech:2,traffic:3};
+  const picks=[...incidents.values()].filter(r=>publicCity(r)&&Object.hasOwn(preference,publishedType(r)))
+    .sort((a,b)=>Number(b.verified_alarm_level||0)-Number(a.verified_alarm_level||0)||
+      preference[publishedType(a)]-preference[publishedType(b)]||String(b.event_day||'').localeCompare(String(a.event_day||'')));
+  for(const row of picks){
+    const summary=incidentSummary(row),city=publicCity(row);
+    const key=summary+'|'+city;
+    if(!summary||seen.has(key))continue;
+    seen.add(key);
+    examples.push(`• ${city}: ${summary}${gradeName(row.verified_alarm_level)?` (${gradeName(row.verified_alarm_level)})`:''}`);
+    if(examples.length===4)break;
+  }
+  if(examples.length)lines.push('🔥 Z výjezdů dne\n'+examples.join('\n'));
+  if(continued.size){
+    const previous=[...continued.values()].sort((a,b)=>b.verified_alarm_level-a.verified_alarm_level).slice(0,2);
+    lines.push('🚨 Pokračující zásahy z dřívějška\n'+previous.map(r=>`• ${publicCity(r)}: ${incidentSummary(r)}, ${gradeName(r.verified_alarm_level)}. Ve FireWatchi při sestavení souhrnu vedený jako probíhající.`).join('\n')+
+      '\nTyto zásahy nejsou v počtu nových výjezdů za uvedený den.');
+  }
   lines.push('Jde o záznamy ve FireWatchi, nikoli o úplný součet výjezdů HZS. Pokrytí se liší podle kraje.',
     `https://firewatchcz.cz/?view=events&day=custom&from=${day}&to=${day}`);
   return lines.join('\n\n');
@@ -76,17 +132,32 @@ export async function readFacebookDailyRows(pool,day,today){
   // Central Bohemia's RSS pub_date can move when the state changes. Prefer the
   // explicit start, the source report time or the first observation instead.
   const result=await pool.query(`
-    SELECT id,source,source_kind,event_type,is_jpo_event FROM events
-    WHERE is_jpo_event IS DISTINCT FROM false
-      AND source_kind IS DISTINCT FROM 'manual'
-      AND (COALESCE(
-        CASE WHEN start_time_source IN ('manual','explicit','rss_description','esp')
-          THEN NULLIF(start_time_iso,'')::timestamptz ELSE NULL END,
-        NULLIF(reported_at,'')::timestamptz,
-        CASE WHEN source='stredocesky' THEN COALESCE(registered_at,first_seen_at) ELSE NULL END,
-        NULLIF(pub_date,'')::timestamptz
-      ) AT TIME ZONE 'Europe/Prague')::date BETWEEN $1::date AND ($2::date-1)
-    ORDER BY source,id`,[day,today]);
+    WITH dated AS (
+      SELECT id,source,source_kind,event_type,is_jpo_event,city_text,subtype,title,
+        verified_alarm_level,is_closed,closure_inferred,manual_status_override,normalized_status,reconciliation_error,
+        last_seen_at,esp_observed_at,
+        (COALESCE(
+          CASE WHEN start_time_source IN ('manual','explicit','rss_description','esp')
+            THEN NULLIF(start_time_iso,'')::timestamptz ELSE NULL END,
+          NULLIF(reported_at,'')::timestamptz,
+          CASE WHEN source='stredocesky' THEN COALESCE(registered_at,first_seen_at) ELSE NULL END,
+          NULLIF(pub_date,'')::timestamptz
+        ) AT TIME ZONE 'Europe/Prague')::date AS event_day
+      FROM events
+      WHERE is_jpo_event IS DISTINCT FROM false
+        AND source_kind IS DISTINCT FROM 'manual'
+    )
+    SELECT id,source,source_kind,event_type,is_jpo_event,city_text,subtype,title,
+      verified_alarm_level,event_day::text,(event_day<$1::date) AS carryover
+    FROM dated
+    WHERE event_day BETWEEN $1::date AND ($2::date-1)
+      OR (event_day BETWEEN ($1::date-7) AND ($1::date-1)
+        AND verified_alarm_level IN (2,3,4) AND source_kind='esp'
+        AND is_closed IS FALSE AND closure_inferred IS DISTINCT FROM TRUE
+        AND manual_status_override IS NULL AND normalized_status='active'
+        AND reconciliation_error IS NULL
+        AND GREATEST(last_seen_at,esp_observed_at)>=NOW()-INTERVAL '90 minutes')
+    ORDER BY event_day DESC,source,id`,[day,today]);
   return result.rows;
 }
 
