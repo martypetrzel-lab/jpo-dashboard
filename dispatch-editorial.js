@@ -34,6 +34,27 @@ export function linkForPublication(value) {
   } catch {return null;}
 }
 
+function officialPhotoUrl(value) {
+  if(typeof value!=='string'||value.length>500)return null;
+  try {
+    const u=new URL(value,origin);
+    return u.origin===origin&&!u.username&&!u.password&&/^\/images\/stredocesky-kraj\/[a-z\d][a-z\d-]{3,220}(?:\.(?:png|jpe?g|webp))?$/i.test(u.pathname)
+      ? origin+u.pathname+'?width=1080' : null;
+  }catch{return null;}
+}
+
+export function parseStoryMedia(media) {
+  if(media==null||media.mode==='illustration')return {mode:'illustration'};
+  if(media.mode!=='link'&&media.mode!=='photo')return null;
+  const source=linkForPublication(media.source);
+  const credit=clean(media.credit);
+  if(!source||credit.length<3||credit.length>120)return null;
+  if(media.mode==='link')return {mode:'link',source,credit};
+  const image=officialPhotoUrl(media.image);
+  if(!image||!officialUrl(source)||media.permission!==true)return null;
+  return {mode:'photo',source,credit,image};
+}
+
 function sourceDay(lead) {
   const match=norm(lead).match(/\b(\d{1,2})\.\s*(ledna|unora|brezna|dubna|kvetna|cervna|cervence|srpna|zari|rijna|listopadu|prosince) (20\d\d)\b/);
   if(!match)return '';
@@ -68,11 +89,15 @@ export function draftFromArticle(event,url,html) {
   const located=paragraphs.some(p=>/\b(?:podarilo(?: se hasicum)? pozar lokalizovat|pozar (?:se podarilo lokalizovat|byl lokalizovan)|podarilo se (?:hasicum )?lokalizovat pozar)\b/.test(p));
   const roof=paragraphs.some(p=>/\b(?:doslo (?:take )?k propadu strechy|strecha (?:se propadla|zritila se))\b/.test(p));
   const extinguished=paragraphs.some(p=>/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru)\b/.test(p));
-  const text=['HZS zveřejnil zprávu o tomto zásahu.',
+  const when=sourceDay(lead).split('-').reverse().map(Number).join('. ');
+  const intro=event.event_type==='fire' ? 'Hasiči '+when+' zasahovali u požáru v obci '+clean(event.city_text)+'.' : 'HZS potvrdil zásah ze dne '+when+' v obci '+clean(event.city_text)+'.';
+  const text=[intro,
     roof?'Podle HZS se propadla střecha objektu.':'',
     located?'HZS potvrdil lokalizaci požáru. Neznamená to ukončení zásahu.':'',
     extinguished?'HZS oznámil likvidaci požáru.':''].filter(Boolean).join(' ');
-  return {title,text,url:officialUrl(url),label:'HZS Středočeského kraje',headline:clean(heading.text).slice(0,220)};
+  const image=officialPhotoUrl(heading.parentNode?.parentNode?.querySelector('figure img[src]')?.getAttribute('src'));
+  return {title,text,url:officialUrl(url),label:'HZS Středočeského kraje',headline:clean(heading.text).slice(0,220),
+    ...(image?{media:{mode:'link',source:officialUrl(url),credit:'HZS Středočeského kraje',image}}:{})};
 }
 
 async function download(url,fetcher) {
@@ -171,13 +196,14 @@ export function makeDispatchEditorial(db,{fetcher=fetch}={}){
       ORDER BY published_at DESC LIMIT 50`,[id]);
     return rows;
   }
-  async function publish(id,{title,text,url,reviewed,revision=null}={}){
+  async function publish(id,{title,text,url,media,reviewed,revision=null}={}){
     title=clean(title);text=typeof text==='string'?text.trim():'';
     url=linkForPublication(url);
-    if(reviewed!==true||title.length<5||title.length>120||text.length<10||text.length>1400||!url
+    const picture=parseStoryMedia(media);
+    if(!picture||reviewed!==true||title.length<5||title.length>120||text.length<10||text.length>1400||!url
       || (revision!==null && (typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision))))return null;
     return (await db.query(`INSERT INTO dispatch_editorial(event_id,published,published_at,approved_revision)
-      SELECT id,jsonb_build_array(jsonb_build_object('title',$2::text,'text',$3::text,'url',$4::text,'at',NOW())),NOW(),$5::text
+      SELECT id,jsonb_build_array(jsonb_build_object('title',$2::text,'text',$3::text,'url',$4::text,'media',$6::jsonb,'at',NOW())),NOW(),$5::text
       FROM events WHERE ${eligible} AND id=$1 AND ($5::text IS NULL OR EXISTS(
         SELECT 1 FROM dispatch_editorial WHERE event_id=$1 AND revision=$5))
       ON CONFLICT(event_id) DO UPDATE SET published=dispatch_editorial.published||EXCLUDED.published,
@@ -185,8 +211,8 @@ export function makeDispatchEditorial(db,{fetcher=fetch}={}){
       WHERE jsonb_array_length(dispatch_editorial.published)<40
         AND ($5::text IS NULL OR (dispatch_editorial.revision=$5 AND dispatch_editorial.approved_revision IS DISTINCT FROM $5))
         AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(dispatch_editorial.published) AS item
-          WHERE item->>'title'=$2 AND item->>'text'=$3 AND item->>'url'=$4)
-      RETURNING event_id`,[id,title,text,url,revision])).rows[0]??null;
+          WHERE item->>'title'=$2 AND item->>'text'=$3 AND item->>'url'=$4 AND COALESCE(item->'media','{"mode":"illustration"}'::jsonb)=$6::jsonb)
+      RETURNING event_id`,[id,title,text,url,revision,JSON.stringify(picture)])).rows[0]??null;
   }
   async function withdraw(id){
     return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL

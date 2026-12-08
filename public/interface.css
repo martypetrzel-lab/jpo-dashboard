@@ -206,3 +206,7 @@ body:not(.landingVisible) #publicGuestHero {display:none !important;}
 .dispatchStoryForm { display: grid; gap: .55rem; margin-top: .75rem; }
 .dispatchStoryForm label:not(.checkLabel) { display: grid; gap: .25rem; }
 .dispatchStoryForm input:not([type=checkbox]), .dispatchStoryForm textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.dispatchStoryMedia { margin: .55rem 0 1rem; max-width: 35rem; }
+.dispatchStoryMedia img { display: block; width: 100%; max-height: 23rem; object-fit: contain; object-position: left center; border-radius: .6rem; }
+.dispatchStoryMedia figcaption { margin-top: .3rem; }
+.dispatchStoryPreview { max-width: 22rem; }

@@ -25,6 +25,27 @@
     if(!r.ok)throw new Error(String(r.status));
     return r.json();
   }
+  const illustration='/dispatch-story-illustration.svg';
+  const displaySource=value=>{
+    try{return new URL(value).hostname==='hzscr.gov.cz'?'HZS Středočeského kraje':'Facebook (původní příspěvek)';}
+    catch{return 'původní zdroj';}
+  };
+  function picture(media){
+    const figure=el('figure',null,'dispatchStoryMedia'),image=el('img');
+    image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer';
+    const caption=el('figcaption',null,'hint');
+    function showIllustration(){
+      image.alt='Ilustrační grafika FireWatch CZ, nikoliv snímek zásahu';image.src=illustration;
+      caption.textContent='Ilustrační grafika: FireWatch CZ';
+      if(media?.source)caption.append(document.createTextNode(' · Foto: '),link(media.source,media.credit+' ↗',true));
+    }
+    if(media?.mode==='photo'&&media.image&&media.source){
+      image.alt='Fotografie ze zásahu';image.src=media.image;
+      caption.append(document.createTextNode('Foto: '),link(media.source,media.credit+' ↗',true));
+      image.addEventListener('error',showIllustration,{once:true});
+    }else showIllustration();
+    figure.append(image,caption);return figure;
+  }
   async function loadPublic(){
     const seq=++publicLoad;
     const id=new URLSearchParams(location.search).get('story');
@@ -43,7 +64,7 @@
         const timeline=el('ol',null,'dispatchTimeline');
         for(const entry of [...row.published].reverse()){
           const item=el('li');
-          item.append(el('strong',entry.title),el('p','Zveřejněno '+dates(entry.at),'hint'),el('p',entry.text,'dispatchStoryText'),link(entry.url,'Původní zdroj ↗',true));
+          item.append(el('strong',entry.title),el('p','Zveřejněno '+dates(entry.at),'hint'),el('p',entry.text,'dispatchStoryText'),link(entry.url,'Zdroj textu: '+displaySource(entry.url)+' ↗',true),picture(entry.media));
           timeline.append(item);
         }
         article.append(timeline);list.append(article);
@@ -99,18 +120,48 @@
     const content=field(form,'Text aktualizace','textarea',pending?row.draft.text:'',1400);
     const source=field(form,'Odkaz na článek HZS nebo veřejný příspěvek na Facebooku','input',pending?row.draft.url:'',700);
     source.type='url';
+    const draftMedia=pending?row.draft.media:null;
+    const modeLabel=el('label','Obrázek ke zprávě'),mode=el('select');
+    for(const [value,title] of [['illustration','Ilustrační grafika FireWatch'],['link','Ilustrace a odkaz na originální fotku'],['photo','Zobrazit fotku HZS se svolením']]){
+      const option=el('option',title);option.value=value;mode.append(option);
+    }
+    mode.value=draftMedia?.mode||'illustration';modeLabel.append(mode);form.append(modeLabel);
+    const photoSource=field(form,'Odkaz na původní článek nebo příspěvek s fotkou','input',draftMedia?.source,700);
+    const credit=field(form,'Zdroj fotografie / autor','input',draftMedia?.credit,120);
+    const image=field(form,'Přímá adresa fotky na webu HZS','input',draftMedia?.image,500);photoSource.type='url';image.type='url';
+    const permissionLine=el('label',null,'checkLabel'),permission=el('input');permission.type='checkbox';
+    permissionLine.append(permission,document.createTextNode(' Mám svolení nebo licenci k zobrazení snímku na FireWatch.'));
+    form.append(permissionLine);
+    const preview=el('div',null,'dispatchStoryPreview');form.append(preview);
+    function mediaValue(){
+      if(mode.value==='illustration')return {mode:'illustration'};
+      const m={mode:mode.value,source:photoSource.value,credit:credit.value};
+      return mode.value==='photo'?{...m,image:image.value,permission:permission.checked}:m;
+    }
+    function syncMedia(){
+      for(const field of [photoSource,credit]){field.parentElement.hidden=mode.value==='illustration';field.required=!field.parentElement.hidden;}
+      image.parentElement.hidden=mode.value!=='photo';image.required=!image.parentElement.hidden;
+      permissionLine.hidden=mode.value!=='photo';permission.required=!permissionLine.hidden;
+      if(mode.value!=='photo')permission.checked=false;
+      const m=mediaValue();
+      // Never fetch an unapproved remote photo from the form preview.
+      const display=(m.source?.startsWith('https://')&&m.credit)?{...m,mode:'link'}:{mode:'illustration'};
+      try{preview.replaceChildren(picture(display));}catch{preview.replaceChildren(picture());}
+    }
+    for(const field of [mode,photoSource,credit])field.addEventListener('change',syncMedia);
+    syncMedia();
     const approval=el('label',null,'checkLabel'), checkbox=el('input');checkbox.type='checkbox';checkbox.required=true;
     approval.append(checkbox,document.createTextNode(' Ověřil/a jsem, že zdroj patří k tomuto zásahu a text je vhodný ke zveřejnění.'));
     const publish=el('button','Zveřejnit na webu','btn primary');publish.type='submit';
     const copy=btn('Zkopírovat text na Facebook',async()=>{
-      try{await navigator.clipboard.writeText([title.value,content.value,source.value].filter(Boolean).join('\n\n'));feedback.textContent='Text je ve schránce. Na Facebook se nic neposlalo.';}
+      try{const m=mediaValue(); await navigator.clipboard.writeText([title.value,content.value,source.value?'Zdroj textu: '+displaySource(source.value)+' · '+source.value:'',m.source?'Zdroj fotografie: '+m.credit+' · '+m.source:''].filter(Boolean).join('\n\n'));feedback.textContent='Text je ve schránce. Na Facebook se nic neposlalo.';}
       catch{feedback.textContent='Kopírování se nezdařilo. Text můžeš označit a zkopírovat ručně.';}
     });
     form.append(approval,publish,copy);
     form.addEventListener('submit',async e=>{
       e.preventDefault();publish.disabled=true;
       try{
-        await api(root+'/publish',{title:title.value,text:content.value,url:source.value,reviewed:checkbox.checked,revision:pending?row.revision:null});
+        await api(root+'/publish',{title:title.value,text:content.value,url:source.value,media:mediaValue(),reviewed:checkbox.checked,revision:pending?row.revision:null});
         await loadPublic();await loadQueue('Aktualizace je zveřejněná na webu; Facebook se neměnil.');
       }catch{feedback.textContent='Publikace neproběhla. Zkontroluj odkaz, délku textu a zda stejná verze už není zveřejněná.';}
       finally{publish.disabled=false;}
