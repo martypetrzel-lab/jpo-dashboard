@@ -89,6 +89,7 @@ function toggleMasterMute() {
 }
 
 let latestItemsSnapshot = [];
+let latestEventsSource = "all";
 let latestEventsTotalMatching = 0;
 let lastGoodItemsSnapshot = [];
 let lastGoodStatsSnapshot = null;
@@ -1095,9 +1096,11 @@ function renderMajorEvents(items = []) {
   const list = document.getElementById("majorEventsList");
   if (!summary || !list) return;
 
-  const major = items.filter(isMajorEventItem);
-  const level3 = items.filter(x => Number(x.alarm_level || 0) === 3).length;
-  const level4 = items.filter(x => Number(x.alarm_level || 0) >= 4).length;
+  const { region, rows } = eventRegionView(items);
+  updateEventRegionPickers(region);
+  const major = rows.filter(isMajorEventItem);
+  const level3 = rows.filter(x => Number(x.alarm_level || 0) === 3).length;
+  const level4 = rows.filter(x => Number(x.alarm_level || 0) >= 4).length;
   const activeMajor = major.filter(x => !x.is_closed || x.status_source === "explicit_open").length;
 
   summary.innerHTML = `
@@ -1108,7 +1111,7 @@ function renderMajorEvents(items = []) {
   `;
 
   if (!major.length) {
-    list.innerHTML = `<div class="muted">Zatím bez rozpoznané významné události ve vybraném přehledu.</div>`;
+    list.innerHTML = `<div class="muted">V tomto kraji nejsou při zvolených filtrech žádné významné události.</div>`;
     return;
   }
 
@@ -1245,13 +1248,51 @@ function renderMobileEventCards(items) {
   box.innerHTML = safeItems.map(eventMobileCardHtml).join("");
 }
 
+const DEFAULT_EVENT_LIST_REGION = "stredocesky";
+
+function eventRegionView(items) {
+  const selected = document.getElementById("sourceSelect")?.value;
+  const region = selected && selected !== "all" ? selected : DEFAULT_EVENT_LIST_REGION;
+  return { region, rows: FireWatchData.eventsForRegion(items, region) };
+}
+
+function updateEventRegionPickers(region) {
+  document.querySelectorAll("[data-event-region]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.eventRegion === region));
+  });
+  document.querySelectorAll("[data-event-region-label]").forEach(element => {
+    element.textContent = filterRegionLabel(region);
+  });
+}
+
+let eventRegionReloadPending = false;
+function wireEventRegionPickers() {
+  updateEventRegionPickers(eventRegionView([]).region);
+  document.querySelectorAll("[data-event-region]").forEach(button => button.addEventListener("click", () => {
+    const source = document.getElementById("sourceSelect");
+    const region = button.dataset.eventRegion;
+    if (!source || !Array.from(source.options).some(option => option.value === region)) return;
+    if (source.value === region) return;
+    source.value = region;
+    source.dispatchEvent(new Event("change"));
+    renderTable([]);
+    renderMajorEvents([]);
+    const info = document.getElementById("eventsTableCountInfo");
+    if (info) info.textContent = "Načítám výjezdy pro vybraný kraj…";
+    if (inFlight) eventRegionReloadPending = true;
+    else loadAll();
+  }));
+}
+
 function renderTable(items) {
   const tbody = document.getElementById("eventsTbody");
   if (!tbody) return;
 
   tbody.innerHTML = "";
 
-  const safeItems = FireWatchData.sortEvents(FireWatchData.normalizeEvents(items),document.getElementById('eventsSortSelect')?.value).slice(0,getEventsTableLimit());
+  const { region, rows } = eventRegionView(items);
+  updateEventRegionPickers(region);
+  const safeItems = FireWatchData.sortEvents(rows,document.getElementById('eventsSortSelect')?.value).slice(0,getEventsTableLimit());
   renderMobileEventCards(safeItems);
 
   if(!safeItems.length) tbody.innerHTML='<tr><td colspan="9"><div class="emptyState">Pro vybrané období nebyly nalezeny žádné události.</div></td></tr>';
@@ -1260,6 +1301,7 @@ function renderTable(items) {
     const meta = typeMeta(it.event_type);
     const tr = document.createElement("tr");
     tr.classList.add(it.is_closed ? "eventClosed" : "eventOpen");
+    tr.dataset.eventId = String(it.id);
 
     if (typeof isMajorEventItem === "function" && isMajorEventItem(it)) {
       tr.classList.add("majorEventRow");
@@ -1293,7 +1335,8 @@ function renderTable(items) {
 
   const info = document.getElementById("eventsTableCountInfo");
   if (info) {
-    const total = Number(latestEventsTotalMatching || safeItems.length || 0);
+    const total = latestEventsSource === region && items === latestItemsSnapshot
+      ? Number(latestEventsTotalMatching || rows.length) : rows.length;
     const shown = safeItems.length;
     info.textContent = total > shown
       ? `Zobrazeno ${shown} z ${total} událostí podle aktuálních filtrů.`
@@ -1798,6 +1841,7 @@ async function loadAll(options = {}) {
 
     const items=FireWatchData.normalizeEvents(eventsJson.items);
     latestEventsTotalMatching=Number(eventsJson.total_matching ?? items.length);
+    latestEventsSource=filters.source;
 
     // snapshot pro audio souhrn
     latestItemsSnapshot = items;
@@ -1848,6 +1892,10 @@ async function loadAll(options = {}) {
     }
   } finally {
     inFlight = false;
+    if (eventRegionReloadPending) {
+      eventRegionReloadPending = false;
+      loadAll();
+    }
   }
 }
 
@@ -3717,6 +3765,7 @@ function findEventIdFromDetailRow(el) {
 
   const tr = el?.closest?.("tr");
   if (!tr) return null;
+  if (tr.dataset.eventId) return tr.dataset.eventId;
 
   const editBtn = tr.querySelector?.(".tableManualEditBtn, .manualEditEventBtn");
   if (editBtn?.getAttribute("data-event-id")) return editBtn.getAttribute("data-event-id");
@@ -4236,6 +4285,7 @@ window.addEventListener("orientationchange", () => safeInvalidateMap());
 initMap();
 initLandingPage();
 wireProfessionalLayout();
+wireEventRegionPickers();
 wireManualEventEditor();
 wireManualCreateAndDiagnostics();
 wireDurationAdminButtons();

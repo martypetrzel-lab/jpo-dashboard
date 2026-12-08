@@ -22,7 +22,7 @@
 
   <link rel="stylesheet" href="interface.css" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=1" />
+  <link rel="stylesheet" href="responsive.css?v=event-regions-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -369,7 +369,7 @@
 
 <section id="eventsTableCard" class="card tableCard v28EventsCard">
       <div class="cardHeader">
-        <h2>Poslední výjezdy</h2><div id="tableEditHelp" class="tableEditHelp adminOnly">Admin režim: události upravíš tlačítkem <b>Upravit</b> v posledním sloupci.</div>
+        <h2>Výjezdy podle krajů</h2><div id="tableEditHelp" class="tableEditHelp adminOnly">Admin režim: události upravíš tlačítkem <b>Upravit</b> v posledním sloupci.</div>
         <div class="tableHeaderControls">
           <label class="miniInlineControl"><span>Řazení</span><select id="eventsSortSelect"><option value="active">Aktivní nejdříve</option><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option></select></label>
           <label class="miniInlineControl">
@@ -386,6 +386,14 @@
         </div>
       </div>
 
+      <div class="eventRegionPicker">
+        <div class="hint">Zobrazený kraj: <strong data-event-region-label>Středočeský kraj</strong></div>
+        <div class="eventRegionButtons" role="group" aria-label="Kraj pro seznam výjezdů">
+          <button type="button" class="btn" aria-pressed="true" data-event-region="stredocesky">Středočeský kraj</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="praha">Praha</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="pardubicky">Pardubický kraj</button>
+        </div>
+      </div>
       <div class="tableWrap desktopEventsTable" role="region" aria-label="Tabulka výjezdů" tabindex="0">
         <table>
           <thead>
@@ -405,7 +413,7 @@
         </table>
       </div>
       <div id="eventsMobileList" class="eventsMobileList" aria-label="Mobilní seznam výjezdů"></div>
-      <div id="eventsTableCountInfo" class="eventsTableCountInfo"></div>
+      <div id="eventsTableCountInfo" class="eventsTableCountInfo" aria-live="polite"></div>
     </section>
 
 
@@ -704,6 +712,14 @@
       <div class="cardHeader">
         <h2>Významné události</h2>
         <div class="hint">Automatické rozpoznání stupně poplachu a větších zásahů bez úpravy ESP32</div>
+      </div>
+      <div class="eventRegionPicker">
+        <div class="hint">Zobrazený kraj: <strong data-event-region-label>Středočeský kraj</strong></div>
+        <div class="eventRegionButtons" role="group" aria-label="Kraj pro významné události">
+          <button type="button" class="btn" aria-pressed="true" data-event-region="stredocesky">Středočeský kraj</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="praha">Praha</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="pardubicky">Pardubický kraj</button>
+        </div>
       </div>
       <div class="majorEventsControls adminOnly">
         <button id="majorBackfillBtn" class="btn primary">Přepočítat významné události</button>
@@ -1196,8 +1212,8 @@ Události bez souřadnic</div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="event-utils.js?v=reopened-duration-1"></script>
-  <script src="app.js?v=esp-relay-battery-1"></script>
+  <script src="event-utils.js?v=event-regions-1"></script>
+  <script src="app.js?v=event-regions-1"></script>
 
   
 </div>

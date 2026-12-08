@@ -301,3 +301,24 @@ Skript provádí nejvýše dva síťové pokusy, používá omezené timeouty, p
 Nové hasičské téma, prostorový štít na úvodní stránce, responzivní přehled a navigace. Animace respektují omezený pohyb. FireTalk byl odstraněn včetně klienta, relay serveru a závislosti ws; WebSocket upgrade vrací 410. Účty a historie zásahů se nemažou.
 
 Štít doplňuje lehká CSS animace plamene a jisker bez videa či dalšího síťového požadavku. Geokódování Středočeského kraje rozpoznává současná pole `district` i `region` z Nominatim, používá novou verzi kontextové cache a při startu zařadí omezený počet aktuálních chybějících bodů k opakovanému dohledání. Dotazy zůstávají sériové a jejich výsledky se ukládají do cache.
+
+### Přímý příjem z dalších krajů z ESP
+
+Středočeský firmware i jeho endpoint zůstávají kompatibilní. Pouze klíč
+`X-ESP-Key` autorizuje nové cesty. ESP stahuje data; web pouze přečte
+doručený obsah, zachová původní ID a zobrazí údaje.
+
+- `POST /api/ingest/esp/feed/pardubicky`: oficiální výsledky jako RSS XML.
+  Samotný RSS neudává stav zásahu. Známý stav se samotným feedem nepřepíše.
+- `POST /api/ingest/esp/feed/pardubicky/detail/<ID>`: oficiální detail jako
+  HTML. Záznam musí mít právě toto ID a explicitní stav; nedostupnost ani
+  zmizení z RSS nic neukončuje.
+- `POST /api/ingest/esp/feed/praha`: Atom; přijímá jen čerstvá data z
+  oficiálního zdroje, proto starý feed není signál pro přepnutí.
+
+Po prvním úspěšném příjmu detailu Pardubic nebo čerstvého záznamu Prahy
+přestane starý import i automatické porovnávání řídit daný kraj. Převzetí
+přežije restart a při výpadku ESP se nevrací zpět. Po ověření obou zdrojů
+lze pro plné vynucení nastavit `FIREWATCH_ESP_ONLY=1` a odstranit staré
+importní plány z Actions. Do té doby ponechte staré cesty u regionů, které
+zatím ESP nepřevzalo; samotné zapnutí příjmu nezastaví funkční sběr.

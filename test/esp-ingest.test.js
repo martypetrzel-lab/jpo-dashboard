@@ -173,3 +173,45 @@ test('missing acknowledgement after commit is retried without duplicate or lost 
 test('additive migrations can rerun without losing observations',async()=>{
   await initDb();const row=(await pool.query('SELECT * FROM events WHERE id=$1',[event().id])).rows[0];assert.equal(Number(row.esp_duration_seconds),153);
 });
+
+test('regional ESP ingress carries real RSS then verified lifecycle, keeps IDs, and gates legacy writes',async()=>{
+  const sendText=async(route,body,type='application/rss+xml',key=process.env.ESP_API_KEY)=>{
+    const r=await fetch(base+route,{method:'POST',headers:{'Content-Type':type,'X-ESP-Key':key},body});
+    return {status:r.status,data:await r.json()};
+  };
+  const id='900730';
+  const date=new Date().toUTCString();
+  const rss=`<rss version="2.0"><channel><title>Pardubice</title><item><title>Město - Část</title><guid>https://www.hzspa.cz/vyjezdy/udalost.php?id=${id}</guid><pubDate>${date}</pubDate><description><![CDATA[<img alt="Požár">]]></description></item></channel></rss>`;
+  const route='/api/ingest/esp/feed/pardubicky';
+  const detailRoute=route+'/detail/'+id;
+  const detail=(status,key=id)=>`<html><title>Detail události ${key}</title><body><p><strong>Typ:</strong> Požár</p><p><strong>Obec:</strong> Město</p><p><strong>Stav:</strong> ${status}</p></body></html>`;
+  assert.equal((await sendText(route,rss,undefined,process.env.API_KEY)).status,401);
+  assert.equal((await sendText(route,'<!DOCTYPE rss><rss/>')).status,400);
+  assert.equal((await sendText(detailRoute,detail('Ukončená'),'text/html')).status,409);
+  const a=await sendText(route,rss);
+  assert.equal(a.status,200);assert.equal(a.data.accepted,1);
+  assert.equal(a.data.feedHash,crypto.createHash('sha256').update(rss).digest('hex'));
+  assert.equal((await sendText(detailRoute,detail('Ukončená','123'),'text/html')).status,400);
+  const read=async()=> (await pool.query("SELECT * FROM events WHERE id=$1",['pardubicky:'+id])).rows[0];
+  let e=await read();assert.equal(e.normalized_status,'unknown');assert.equal(e.source_kind,'esp');
+  assert.equal(new Date(e.pub_date).toISOString(),new Date(date).toISOString());
+  assert.equal((await sendText(detailRoute,detail('SaP na místě'),'text/html')).status,200);
+  e=await read();assert.equal(e.normalized_status,'active');assert.equal(e.is_closed,false);
+  assert.equal((await sendText(detailRoute,detail('Ukončená'),'text/html')).status,200);
+  await sendText(route,rss);
+  e=await read();assert.equal(e.normalized_status,'completed');assert.equal(e.is_closed,true);
+  assert.equal((await request('/api/ingest',{source:'github_actions_pardubicky_rss',items:[event()]},process.env.API_KEY,'X-API-Key')).status,409);
+  assert.equal((await reconcileSourceObservation({source:'pardubicky',externalId:id,normalizedStatus:'active'})).authority,'esp');
+  assert.ok((await listReconciliationCandidates({source:'all',scope:'full'})).every(row=>row.source!=='pardubicky'));
+});
+
+test('stale Prague feed cannot switch authority, strict ESP-only can block all legacy payloads',async()=>{
+  const old=`<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:uuid:${crypto.randomUUID()}</id><title>Test</title><link href="https://bezpecnost.praha.eu/udalosti/test" /><updated>2025-01-01T10:00:00Z</updated></entry></feed>`;
+  const res=await fetch(base+'/api/ingest/esp/feed/praha',{method:'POST',headers:{'X-ESP-Key':process.env.ESP_API_KEY,'Content-Type':'application/atom+xml'},body:old});
+  assert.equal(res.status,422);
+  process.env.FIREWATCH_ESP_ONLY='1';
+  try {
+    assert.equal((await request('/api/ingest',{source:'github_actions_praha_atom',items:[event()]},process.env.API_KEY,'X-API-Key')).status,409);
+    assert.deepEqual(await listReconciliationCandidates({source:'all',scope:'full'}),[]);
+  } finally { delete process.env.FIREWATCH_ESP_ONLY; }
+});

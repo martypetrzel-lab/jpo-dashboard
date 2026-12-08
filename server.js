@@ -1,10 +1,11 @@
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
 import { centralFromEsp, parseEspBatch } from './esp-source.js';
+import { regionalEspOnly, parseEspRegionFeed, buildEspPardubickyDetail } from './esp-regions.js';
 import { upsertEspEvent } from './esp-store.js';
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
 import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
-import {getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
+import {espManagesRegion,getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
 import express from "express";
 import {createRateLimiter} from "./security.js";
 import http from "http";
@@ -2528,6 +2529,8 @@ app.post("/api/ingest/source-state", requireKey, safeRoute(async (req, res) => {
   res.json({ok:true,source,...state});
 }));
 
+const requireLegacyWrites = (_req,res,next) => regionalEspOnly()
+  ? res.status(409).json({ok:false,error:'requires_esp',authority:'esp'}) : next();
 const reconciliationSources = new Set(['all','stredocesky','pardubicky','praha']);
 const reconciliationScopes = new Set(['active','recent48','last7','last30','full']);
 function reconciliationRequest(body = {}) {
@@ -2537,7 +2540,7 @@ function reconciliationRequest(body = {}) {
   return { source, scope, dryRun: body.dry_run === true };
 }
 
-app.post('/api/reconciliation/jobs/claim', requireKey, safeRoute(async(req,res)=>{
+app.post('/api/reconciliation/jobs/claim', requireKey, requireLegacyWrites, safeRoute(async(req,res)=>{
   const request = reconciliationRequest(req.body);
   if(!request) return res.status(400).json({ok:false,error:'bad_reconciliation_request'});
   const job=await claimReconciliationJob({id:req.body?.job_id || null,...request,requestedBy:'github_actions'});
@@ -2545,7 +2548,7 @@ app.post('/api/reconciliation/jobs/claim', requireKey, safeRoute(async(req,res)=
   if(job.status==='queued') await setReconciliationJobStatus(job.id,'running');
   res.json({ok:true,job:await getReconciliationJob(job.id)});
 }));
-app.post('/api/reconciliation/candidates', requireKey, safeRoute(async(req,res)=>{
+app.post('/api/reconciliation/candidates', requireKey, requireLegacyWrites, safeRoute(async(req,res)=>{
   const job=await getReconciliationJob(String(req.body?.job_id || ''));
   if(!job) return res.status(404).json({ok:false,error:'job_not_found'});
   if(job.status==='paused') return res.status(409).json({ok:false,error:'job_paused',job});
@@ -2553,7 +2556,7 @@ app.post('/api/reconciliation/candidates', requireKey, safeRoute(async(req,res)=
   const items=await listReconciliationCandidates({source:job.source,scope:job.scope,limit:req.body?.limit,cursorSource:job.cursor_source,cursorExternalId:job.cursor_external_id});
   res.json({ok:true,job,items});
 }));
-app.post('/api/reconciliation/apply', requireKey, safeRoute(async(req,res)=>{
+app.post('/api/reconciliation/apply', requireKey, requireLegacyWrites, safeRoute(async(req,res)=>{
   const job=await getReconciliationJob(String(req.body?.job_id || ''));
   if(!job || job.status!=='running') return res.status(409).json({ok:false,error:'job_not_running'});
   const result=await reconcileSourceObservation(req.body?.observation,{dryRun:job.dry_run,jobId:job.id,actor:job.requested_by==='github_actions'?'automatic':'administrator'});
@@ -2561,7 +2564,7 @@ app.post('/api/reconciliation/apply', requireKey, safeRoute(async(req,res)=>{
   const updated=await updateReconciliationJob(job.id,{checked:1,updated:result.updated?1:0,unchanged:result.unchanged?1:0,statusChanges:result.statusChanged?1:0,cursorSource:observation.source,cursorExternalId:String(observation.externalId || '')});
   res.json({ok:true,result,job:updated});
 }));
-app.post('/api/reconciliation/failure', requireKey, safeRoute(async(req,res)=>{
+app.post('/api/reconciliation/failure', requireKey, requireLegacyWrites, safeRoute(async(req,res)=>{
   const job=await getReconciliationJob(String(req.body?.job_id || ''));
   if(!job || job.status!=='running') return res.status(409).json({ok:false,error:'job_not_running'});
   const source=String(req.body?.source || ''),externalId=String(req.body?.external_id || '');
@@ -2570,7 +2573,7 @@ app.post('/api/reconciliation/failure', requireKey, safeRoute(async(req,res)=>{
   const updated=await updateReconciliationJob(job.id,{checked:1,failed:req.body?.permanent===true?0:1,missing:req.body?.permanent===true?1:0,cursorSource:source,cursorExternalId:externalId});
   res.json({ok:true,job:updated});
 }));
-app.post('/api/reconciliation/jobs/:id/complete', requireKey, safeRoute(async(req,res)=>{
+app.post('/api/reconciliation/jobs/:id/complete', requireKey, requireLegacyWrites, safeRoute(async(req,res)=>{
   const job=await getReconciliationJob(req.params.id);
   if(!job) return res.status(404).json({ok:false,error:'job_not_found'});
   const completed=await setReconciliationJobStatus(job.id,'completed');
@@ -2605,7 +2608,7 @@ app.post('/api/admin/station-assignment-audit',requireAdmin,safeRoute(async(req,
   res.json({ok:true,...result});
 }));
 
-async function handleIngest(req, res) {
+async function handleIngest(req, res, { espRegion = null, feedHash = null, detail = false } = {}) {
   try {
     const { items } = req.body || {};
     const source=String(req.body?.source || "unknown").slice(0,80);
@@ -2614,11 +2617,17 @@ async function handleIngest(req, res) {
     }
 
     if (items.length > 200) return res.status(400).json({ ok: false, error: "too_many_items", maxItems: 200 });
-    if (centralFromEsp() && !['github_actions_praha_atom', 'github_actions_pardubicky_rss'].includes(source)) {
+    if (!espRegion && regionalEspOnly()) {
+      return res.status(409).json({ok:false,error:'requires_esp',authority:'esp'});
+    }
+    if (!espRegion && centralFromEsp() && !['github_actions_praha_atom', 'github_actions_pardubicky_rss'].includes(source)) {
       return res.status(409).json({ ok: false, error: 'stredocesky_requires_esp', authority: 'esp' });
     }
-    const prahaSource = source === "github_actions_praha_atom";
-    const pardubickySource = source === "github_actions_pardubicky_rss";
+    const prahaSource = espRegion === 'praha' || source === "github_actions_praha_atom";
+    const pardubickySource = espRegion === 'pardubicky' || source === "github_actions_pardubicky_rss";
+    if (!espRegion && (prahaSource || pardubickySource) && await espManagesRegion(prahaSource ? 'praha' : 'pardubicky')) {
+      return res.status(409).json({ok:false,error:'requires_esp',authority:'esp'});
+    }
     const rssSource = prahaSource || pardubickySource || ["github_actions_rss", "github_actions_rss2json", "server_rss_worker"].includes(source);
     let skippedOlder = 0;
     let skippedInvalid = 0;
@@ -2647,11 +2656,24 @@ async function handleIngest(req, res) {
       const prev = (prahaSource || pardubickySource)
         ? await getEventMetaBySourceExternal(prahaSource ? "praha" : "pardubicky", it.externalId)
         : await getEventMeta(eventId);
+      if (espRegion && prev) {
+        const previous = await getEventById(prev.id);
+        if (previous?.manual_status_override || previous?.source_kind === 'manual') {
+          skippedInvalid++; continue;
+        }
+        if (pardubickySource && !detail && previous?.status_source && previous.status_source !== 'unknown') {
+          accepted++; unchanged++; continue;
+        }
+        if (prahaSource && previous?.source_updated_at &&
+            Date.parse(previous.source_updated_at) > Date.parse(it.sourceUpdatedAt)) {
+          skippedOlder++; continue;
+        }
+      }
       if (prahaSource) {
         if (!shouldIngestPrahaItem(it, { previouslyKnown: !!prev, maxAgeHours: process.env.PRAHA_MAX_AGE_HOURS })) { skippedOlder++; continue; }
       } else if (pardubickySource) {
         const age=pardubickyAgeClass({reportedAt:it.reportedAt || it.pubDate});
-        if (!prev && age !== 'today' && !(age === 'yesterday' && it.isClosed === false && it.statusSource === 'explicit_open')) { skippedOlder++; continue; }
+        if (!prev && age !== 'today' && !(age === 'yesterday' && (espRegion || (it.isClosed === false && it.statusSource === 'explicit_open')))) { skippedOlder++; continue; }
       } else if (rssSource && !shouldIngestRssItemForToday(it, { previouslyKnown: !!prev, previouslyKnownOpen: prev?.is_closed === false })) { skippedOlder++; continue; }
 
       const eventType = it.eventType || classifyType(it.title);
@@ -2770,7 +2792,7 @@ if (!isClosed) {
         id: eventId,
         title: it.title,
         link: it.link,
-        pubDate: sourceUpdatedAt || it.pubDate || null,
+        pubDate: (espRegion && pardubickySource ? (it.reportedAt || it.pubDate) : (sourceUpdatedAt || it.pubDate)) || null,
         sourceUpdatedAt: rssSource ? sourceUpdatedAt : null,
         startTimeSource,
         endTimeSource: times.endIso ? "rss_description" : endIso ? "explicit" : null,
@@ -2795,7 +2817,7 @@ if (!isClosed) {
         isMajorEvent: major.isMajorEvent,
         majorReason: major.majorReason,
         statusSource: statusAnalysis.source,
-        sourceKind: rssSource ? "rss" : "esp",
+        sourceKind: espRegion ? "esp" : rssSource ? "rss" : "esp",
         source: prahaSource ? "praha" : pardubickySource ? "pardubicky" : "stredocesky",
         externalId: (prahaSource || pardubickySource) ? it.externalId : eventId,
         sourceUrl: (prahaSource || pardubickySource) ? it.sourceUrl : it.link,
@@ -2807,7 +2829,7 @@ if (!isClosed) {
 
       if ((prahaSource || pardubickySource) && prev && prev.content_hash && prev.content_hash === it.contentHash) {
         await touchEventLastSeen(prev.id);
-        await markEventSeenInSource(prev.id,{sourceStatus:statusAnalysis.label,normalizedStatus:isClosed?'completed':statusAnalysis.source==='source_estimated_unknown'?'unknown':'active'});
+        await markEventSeenInSource(prev.id,{sourceStatus:statusAnalysis.label,normalizedStatus:isClosed?'completed':['source_estimated_unknown','unknown'].includes(statusAnalysis.source)?'unknown':'active'});
         accepted++;
         unchanged++;
         continue;
@@ -2829,6 +2851,7 @@ if (!isClosed) {
 
       // Retain existing coordinates, especially manual corrections.
       if (prev?.lat != null && prev?.lon != null) continue;
+      if (espRegion) { if (geocodeJobsActive) geocodeJobs.enqueue(ev.id); continue; }
       const proposal=await geocoder.lookup(ev);
       if(await applyGeoProposal(ev.id,proposal))geocoded++;
       else if(proposal.precision==='failed'){await recordGeoFailure(ev.id,proposal);if(geocodeJobsActive)geocodeJobs.enqueue(ev.id);}
@@ -2837,7 +2860,7 @@ if (!isClosed) {
 
     await insertIngestLog({
       source: source || "unknown",
-      sourceKind: rssSource ? "rss" : "esp",
+      sourceKind: espRegion ? "esp" : rssSource ? "rss" : "esp",
       skippedCount: skippedOlder + skippedInvalid + skippedDuplicates,
       skippedOlderCount: skippedOlder,
       receivedCount: items.length,
@@ -2854,6 +2877,7 @@ if (!isClosed) {
     res.json({
       ok: true,
       source: source || "unknown",
+      ...(feedHash ? {feedHash} : {}),
       accepted,
       inserted,
       updated,
@@ -2880,7 +2904,7 @@ if (!isClosed) {
   }
 }
 
-// Dedicated, independently scoped key: it cannot call admin or other-region ingest.
+// Dedicated key: ESP-only ingress; cannot call admin or legacy ingest.
 function requireEspKey(req,res,next) {
   const expected = process.env.ESP_API_KEY || '';
   if (!expected) return res.status(503).json({ok:false,error:'esp_not_configured'});
@@ -2891,7 +2915,9 @@ function requireEspKey(req,res,next) {
  }
 app.get('/api/ingest/esp/status', requireEspKey, safeRoute(async(req,res) => {
   const last = (await pool.query("SELECT created_at,accepted_count,error_text FROM ingest_log WHERE source='esp32_firewatch_v1' ORDER BY created_at DESC LIMIT 1")).rows[0] || null;
-  res.json({ok:true,authority:centralFromEsp()?'esp':'rss',last_ingest:last});
+  const ownership = {stredocesky:centralFromEsp() || regionalEspOnly(),
+    pardubicky:await espManagesRegion('pardubicky'),praha:await espManagesRegion('praha')};
+  res.json({ok:true,authority:ownership.stredocesky?'esp':'rss',last_ingest:last,esp_regions:ownership});
 }));
 
 function espTelemetry(req, body = {}) {
@@ -2918,6 +2944,32 @@ app.post('/api/ingest/esp/heartbeat', requireEspKey, safeRoute(async(req,res) =>
   await upsertEspDeviceStatus(espTelemetry(req, req.body));
   res.json({ok:true,authority:centralFromEsp()?'esp':'rss'});
 }));
+
+const regionXml = express.text({type:['application/rss+xml','application/atom+xml','application/xml','text/xml','text/plain'],limit:'192kb'});
+app.post('/api/ingest/esp/feed/:region', requireEspKey, regionXml, safeRoute(async(req,res)=>{
+  const region = req.params.region;
+  if (!['pardubicky','praha'].includes(region)) return res.status(404).json({ok:false,error:'unknown_region'});
+  let items;
+  try { items = parseEspRegionFeed(region,req.body); } catch { items = null; }
+  if (!items) return res.status(400).json({ok:false,error:'invalid_feed'});
+  const feedHash = crypto.createHash('sha256').update(req.body).digest('hex');
+  if (!items.length) return res.status(422).json({ok:false,error:'no_fresh_entries'});
+  req.body = {source:'esp_region_'+region,items};
+  return handleIngest(req,res,{espRegion:region,feedHash});
+}));
+
+app.post('/api/ingest/esp/feed/pardubicky/detail/:id', requireEspKey,
+  express.text({type:['text/html','text/plain'],limit:'48kb'}),
+  safeRoute(async(req,res)=>{
+    const id = req.params.id;
+    if (!/^\d{1,20}$/.test(id)) return res.status(400).json({ok:false,error:'invalid_detail_id'});
+    const previous = await getEventById('pardubicky:'+id);
+    if (!previous || previous.source !== 'pardubicky') return res.status(409).json({ok:false,error:'unknown_feed_item'});
+    const item = buildEspPardubickyDetail(id,req.body,previous);
+    if (!item) return res.status(400).json({ok:false,error:'invalid_detail'});
+    req.body = {source:'esp_region_pardubicky_detail',items:[item]};
+    return handleIngest(req,res,{espRegion:'pardubicky',detail:true});
+  }));
 
 app.post('/api/ingest/esp/rss', requireEspKey,
   express.text({type:['application/rss+xml','application/xml','text/xml'],limit:'192kb'}),
