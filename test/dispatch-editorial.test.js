@@ -104,7 +104,7 @@ test('scheduler posts only a new verified unambiguous story to the web; a withdr
       registered_at timestamptz, reported_at text, start_time_source text, start_time_iso text, status_text text);
       INSERT INTO events VALUES
         ('new','stredocesky','Osov','Beroun','fire',true,'esp',3,NOW(),null,null,null,null,'ACTIVE'),
-        ('unverified','stredocesky','Kladno','Kladno','fire',true,'esp',null,NOW(),null,null,null,null,'ACTIVE'),
+        ('unverified','stredocesky','Nehvizdy','Praha-východ','fire',true,'esp',null,NOW(),null,null,null,null,'ACTIVE'),
         ('past','stredocesky','Neveklov','Benešov','fire',true,'esp',2,NOW()-INTERVAL '1 day',null,null,null,null,'ACTIVE');`);
     await ensureEditorialSchema(db);
     const dated=article('Dne '+d+'. '+months[m-1]+' '+y+' bylo přijato oznámení o požáru haly v obci Osov.', 'Ve 21:00 se hasičům podařilo požár lokalizovat.')
@@ -118,16 +118,20 @@ test('scheduler posts only a new verified unambiguous story to the web; a withdr
     assert.deepEqual(await manualService.listPublic(),[]);
     // Recheck on scheduler, irrespective of the manual draft from before enabling it.
     await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
-    const service=makeDispatchEditorial(db,{fetcher,autoFrom:new Date(now.getTime()-60000).toISOString()});
+    const service=makeDispatchEditorial(db,{fetcher,extraSources:true,autoFrom:new Date(now.getTime()-60000).toISOString()});
     const result=await service.run();
     assert.equal(result.web_published,1);
+    assert.equal((await db.query("SELECT 1 FROM dispatch_editorial WHERE event_id='unverified'")).rows.length,0);
+    assert.equal(sourceReads.some(u=>u.includes('ikuryr')),false);
+    assert.ok(await service.research('unverified'));
+    assert.equal(sourceReads.some(u=>u.includes('ikuryr')),true);
     assert.deepEqual((await service.listPublic()).map(row=>row.event_id),['new']);
     const [post]=(await service.listPublic())[0].published;
     assert.equal(post.url,url);
     assert.match(post.text,/21:00/);
     assert.equal(post.media.mode,'link');
     assert.equal(post.media.image,undefined);
-    assert.equal(sourceReads.every(u=>new URL(u).hostname==='hzscr.gov.cz'),true);
+    assert.equal(sourceReads.some(u=>new URL(u).hostname.includes('facebook.com')),false);
     await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
     assert.equal((await service.run()).web_published,0);
     assert.equal((await service.listPublic())[0].published.length,1);
