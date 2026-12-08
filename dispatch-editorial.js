@@ -263,13 +263,12 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
     cycleRunning=true;
     try{
       const {rows}=await db.query(`SELECT e.id FROM events e LEFT JOIN dispatch_editorial ed ON e.id=ed.event_id
-       WHERE ${eligible} AND (e.verified_alarm_level IN (2,3,4) OR ($3::boolean AND e.city_text='Nehvizdy' AND e.event_type='fire'
-        AND e.first_seen_at>NOW()-INTERVAL '2 days'))
+       WHERE ${eligible} AND e.verified_alarm_level IN (2,3,4)
         AND e.first_seen_at>NOW()-INTERVAL '7 days'
         AND (ed.checked_at IS NULL OR ed.checked_at<NOW()-INTERVAL '20 minutes' OR
           ($1::boolean AND e.id=$2 AND ed.published_at IS NULL AND NOT COALESCE(ed.auto_blocked,false)))
-       ORDER BY CASE WHEN $1::boolean AND e.id=$2 THEN 0 WHEN e.verified_alarm_level IN (2,3,4) THEN 1 ELSE 2 END,
-         ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`,[startup&&!!autoFrom&&allowOsov,osovPilot,extraSources]);
+       ORDER BY CASE WHEN $1::boolean AND e.id=$2 THEN 0 ELSE 1 END,
+         ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`,[startup&&!!autoFrom&&allowOsov,osovPilot]);
       let checked=0,drafts=0,ambiguous=0,source_errors=0,web_published=0;
       for(const {id} of rows){
         try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);if(await publishOfficial(id,result))web_published++;}}
