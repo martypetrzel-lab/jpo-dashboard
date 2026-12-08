@@ -964,21 +964,38 @@ function syncComparisonChoices(regions){
   }));
 }
 
+function comparisonChartDays(from,to) {
+  const start=Date.parse(from+"T00:00:00Z"),end=Date.parse(to+"T00:00:00Z");
+  const count=(end-start)/86400000+1;
+  return Number.isInteger(count)&&count>0&&count<=366
+    ?Array.from({length:count},(_,i)=>new Date(start+i*86400000).toISOString().slice(0,10)):[];
+}
+
+function regionalRecordedTotal(r) {
+  if(!Number.isFinite(r.m.total)||r.m.total<0)return null;
+  return r.m.total===0&&r.data_state!=="available"?null:r.m.total;
+}
+
+function regionalChartNote(r){
+  if(r.coverage==="closed")return "jen ukončené";
+  if(r.coverage==="selected")return "jen vybrané";
+  return r.data_state==="available"?"":"částečná data";
+}
+
 function renderRegionComparison(data) {
   const mode=document.getElementById("regionCompareMode")?.value||"jpo";
   const all=Array.isArray(data.regions)?data.regions:[];
   syncComparisonChoices(all);
   const allowed=new Set([...document.querySelectorAll("[data-region-source]:checked")].map(el=>el.value));
   const metrics=all.filter(r=>allowed.has(r.source)).map(r=>({...r,m:r[mode]||r.all||{}}));
-  const values=metrics.filter(r=>Number.isFinite(r.m.total));
-  const comparable=values.filter(r=>r.coverage==="dispatches"&&r.data_state==="available");
+  const values=metrics.filter(r=>regionalRecordedTotal(r)!==null);
   const number=n=>Number.isFinite(n)?n.toLocaleString("cs-CZ"):"—";
   const badge=r=>`<span class="regionCoverageBadge" data-coverage="${r.coverage==="closed"?"closed":r.coverage==="selected"?"selected":"dispatch"}">${comparisonSourceLabel(r)}</span>`;
   const status=r=>escapeHtml(comparisonStateLabel(r));
   const color=r=>REGION_COLORS[r.source]||"#94a3b8";
   const kpis=document.getElementById("regionComparisonKpis");
   if(kpis)kpis.innerHTML=metrics.map(r=>{
-    const total=number(r.m.total);
+    const total=number(regionalRecordedTotal(r));
     return `<article class="regionKpi" style="border-left-color:${color(r)}"><h3>${escapeHtml(r.name)}</h3>
       ${badge(r)}<p class="regionKpiCount">${total==="—"?"<span>Bez údajů</span>":`<strong>${total}</strong> <span>evidovaných událostí</span>`}</p>
       <p class="hint">${status(r)}</p></article>`;
@@ -989,7 +1006,7 @@ function renderRegionComparison(data) {
     const {m,last_successful_import:last}=r;
     const change=r.comparison_available&&Number.isFinite(m.change_percent)?`${m.change_percent>0?"+":""}${number(m.change_percent)} %`:"—";
     const mapLink=new URLSearchParams({view:"map",source:r.source,...(from&&to?{day:"custom",from,to}:{})});
-    return `<tr><th scope="row"><b>${escapeHtml(r.name)}</b><br>${badge(r)}<br><a class="regionMapLink" href="?${escapeHtml(mapLink.toString())}" aria-label="Zobrazit na mapě: ${escapeHtml(r.name)}">Na mapě</a></th><td>${number(m.total)}</td><td>${number(m.avg_per_day)}</td><td>${number(m.open)}</td><td>${number(m.closed)}</td><td>${number(m.unknown)}</td><td>${Number.isFinite(m.verified_gps_percent)?number(m.verified_gps_percent)+" %":"—"}</td><td>${escapeHtml(m.top_type?.name||"—")}</td><td>${change}</td><td class="regionSourceStatus">${status(r)}${last?`<br>Poslední příjem: ${escapeHtml(formatDate(last))}`:""}</td></tr>`;
+    return `<tr><th scope="row"><b>${escapeHtml(r.name)}</b><br>${badge(r)}<br><a class="regionMapLink" href="?${escapeHtml(mapLink.toString())}" aria-label="Zobrazit na mapě: ${escapeHtml(r.name)}">Na mapě</a></th><td>${number(regionalRecordedTotal(r))}</td><td>${number(m.avg_per_day)}</td><td>${number(m.open)}</td><td>${number(m.closed)}</td><td>${number(m.unknown)}</td><td>${Number.isFinite(m.verified_gps_percent)?number(m.verified_gps_percent)+" %":"—"}</td><td>${escapeHtml(m.top_type?.name||"—")}</td><td>${change}</td><td class="regionSourceStatus">${status(r)}${last?`<br>Poslední příjem: ${escapeHtml(formatDate(last))}`:""}</td></tr>`;
   }).join("")||'<tr><td colspan="10">Není vybraný žádný kraj.</td></tr>';
   const typeBox=document.getElementById("regionComparisonTypes");
   if(typeBox){
@@ -1002,20 +1019,31 @@ function renderRegionComparison(data) {
   document.getElementById("regionComparisonPeriod").textContent=from&&to?`${from} až ${to} · ${mode==="jpo"?"Zásahy HZS/JPO":"Všechny evidované krizové události"}`:"";
   const chartNote=document.getElementById("regionComparisonChartNote");
   const charts=document.getElementById("regionComparisonCharts");
-  const chartReady=comparable.length>0&&typeof Chart!=="undefined";
-  chartNote.textContent=chartReady?"Grafy zahrnují jen kraje s dostupnými srovnatelnými údaji. Částečné zdroje zůstávají v tabulce.":"Pro tento výběr zatím nejsou srovnatelná data do grafu. Záznamy a pokrytí jsou v tabulce.";
+  const chartReady=values.length>0&&typeof Chart!=="undefined";
+  chartNote.textContent=chartReady
+    ?"Grafy ukazují záznamy ve FireWatch, ne všechny výjezdy. Zesvětlené sloupce a přerušované čáry značí omezené pokrytí. Mezera ve vývoji není nula."
+    :values.length?"Grafy se nepodařilo zobrazit. Počty jsou v přehledu a v tabulce.":"Pro vybrané kraje a období nemáme údaje do grafu.";
   charts.hidden=!chartReady;
   regionComparisonBarChart?.destroy();regionComparisonTrendChart?.destroy();
   regionComparisonBarChart=null;regionComparisonTrendChart=null;
   if(!chartReady)return;
   const bar=document.getElementById("regionComparisonBar"), trend=document.getElementById("regionComparisonTrend");
-  const y={beginAtZero:true,ticks:{precision:0}};
-  regionComparisonBarChart=new Chart(bar,{type:"bar",data:{labels:comparable.map(r=>r.name),datasets:[{label:"Evidované události",data:comparable.map(r=>r.m.total),backgroundColor:comparable.map(color)}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{y}}});
-  const days=[...new Set(comparable.flatMap(r=>(r.m.days||[]).map(d=>d.day)))].sort();
-  regionComparisonTrendChart=new Chart(trend,{type:"line",data:{labels:days,datasets:comparable.map(r=>{
+  const numberAxis={beginAtZero:true,ticks:{precision:0,color:"#cbd5e1"}};
+  const labelAxis={ticks:{color:"#cbd5e1"}};
+  regionComparisonBarChart=new Chart(bar,{type:"bar",data:{labels:values.map(r=>r.name),datasets:[{
+    label:"Evidované události",data:values.map(regionalRecordedTotal),borderColor:values.map(color),
+    borderWidth:1,backgroundColor:values.map(r=>color(r)+(regionalChartNote(r)?"60":"ff"))
+  }]},options:{responsive:true,indexAxis:"y",plugins:{legend:{display:false},tooltip:{callbacks:{
+    afterLabel:({dataIndex})=>regionalChartNote(values[dataIndex])
+  }}},scales:{x:numberAxis,y:labelAxis}}});
+  const days=comparisonChartDays(from,to);
+  regionComparisonTrendChart=new Chart(trend,{type:"line",data:{labels:days,datasets:values.map(r=>{
     const counts=new Map((r.m.days||[]).map(d=>[d.day,d.count]));
-    return {label:r.name,data:days.map(day=>counts.get(day)??null),borderColor:color(r),backgroundColor:color(r),spanGaps:false,tension:.2};
-  })},options:{responsive:true,scales:{y}}});
+    const note=regionalChartNote(r);
+    return {label:note?`${r.name} · ${note}`:r.name,
+      data:days.map(day=>counts.get(day)??(note?null:0)),borderColor:color(r),backgroundColor:color(r),
+      borderDash:note?[5,4]:[],pointRadius:2,spanGaps:false,tension:0};
+  })},options:{responsive:true,plugins:{legend:{labels:{color:"#cbd5e1"}}},scales:{x:{ticks:{color:"#cbd5e1",maxTicksLimit:12}},y:numberAxis}}});
 }
 
 async function loadRegionComparison() {
