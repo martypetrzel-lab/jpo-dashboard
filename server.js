@@ -3876,6 +3876,26 @@ app.get('/api/regions', safeRoute(async(_req,res)=>{
   res.set('Cache-Control','public, max-age=30').json({ok:true,regions});
 }));
 
+// Tiny unfiltered snapshot for the browser tab; no event details or writes.
+app.get('/api/events/recent-for-tab', safeRoute(async (_req, res) => {
+  const windowMs = 2 * 60 * 60 * 1000;
+  const now = Date.now();
+  const { rows } = await pool.query(`
+    SELECT id, reported_at, pub_date, start_time_iso, created_at
+    FROM events
+    WHERE created_at >= $1::timestamptz AND is_jpo_event IS TRUE
+    ORDER BY created_at DESC, id DESC
+    LIMIT 500
+  `, [new Date(now - windowMs).toISOString()]);
+  const ids = rows.filter(row => {
+    // Ignore historic additions/reimports; an update to an already seen ID never counts again.
+    const time = [row.reported_at, row.pub_date, row.start_time_iso, row.created_at]
+      .map(value => value ? new Date(value).getTime() : NaN).find(Number.isFinite);
+    return time >= now - windowMs && time <= now + 5 * 60 * 1000;
+  }).map(row => row.id);
+  res.set('Cache-Control', 'public, max-age=10').json({ ok: true, ids });
+}));
+
 // events (filters) + backfill coords + backfill duration
 app.get('/api/events', async (req,res) => {
   try {

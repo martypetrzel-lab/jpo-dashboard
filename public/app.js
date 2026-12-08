@@ -4963,16 +4963,13 @@ hzsStationsToggleEl?.addEventListener("change",()=>{
 
 loadMapRegionOptions().finally(()=>loadAll());
 
-// Přehled dál obnovujeme po pěti minutách; otevřenou živou mapu jednou za minutu.
-function mapLiveView() {
-  return currentWorkspaceView==="map" && getFiltersFromUi().day==="today";
-}
-setInterval(() => {
-  if (!mapLiveView()) loadAll({ auto: true });
-}, 5 * 60 * 1000);
-setInterval(() => {
-  if (!document.hidden && mapLiveView()) loadMapRegionOptions().finally(()=>loadAll({ auto: true }));
-}, 60 * 1000);
+window.FireWatchLiveTab.start({
+  refresh() {
+    if (mapPickCancelAction) return; // Do not interrupt an admin placing a pin.
+    if (mapActive && getFiltersFromUi().day === "today") void loadMapRegionOptions();
+    void loadAll({ auto: true });
+  }
+});
 
 // Only visible clocks refresh each second; no extra API/network request.
 setInterval(() => {
