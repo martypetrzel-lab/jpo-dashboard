@@ -1248,15 +1248,24 @@ function carryoverBadgeHtml(it) {
 
 function liveDurationForEvent(it) {return FireWatchData.duration(it);}
 
-function alarmLevelBadge(it) {
-  const level = Number(it?.alarm_level || it?.alarmLevel || 0);
-  const text = it?.alarm_level_text || it?.alarmLevelText || "";
+function alarmLevelBadge(it, view = "current") {
+  const peak = Number(it?.alarm_level || it?.alarmLevel || 0);
+  const peakText = it?.alarm_level_text || it?.alarmLevelText || "";
+  const confirmed = Number(it?.editorial_alarm?.level);
+  const validConfirmed = Number.isInteger(confirmed) && confirmed >= 1 && confirmed <= 4;
+  const grade = ["", "I.", "II.", "III.", "zvláštní / IV."][peak] || String(peak);
+  const showConfirmed = view === "current" && validConfirmed && (!peak || confirmed < peak);
+  const level = showConfirmed ? confirmed : peak;
   if (!level && !it?.is_major_event) return "";
-
-  const label = text || (level ? `${level}. stupeň poplachu` : "významná událost");
+  const fallbackLabel = ["", "I. stupeň", "II. stupeň", "III. stupeň", "Zvláštní / IV. stupeň"][level];
+  const label = showConfirmed
+    ? (it.editorial_alarm.label || fallbackLabel) + (peak > confirmed ? ` · nejvýše ${grade}` : "")
+    : (view === "peak" && peak ? "Nejvyšší: " : "") + (peakText || (level ? fallbackLabel || `${level}. stupeň poplachu` : "významná událost"));
   const cls = level >= 4 ? "alarm-special" : level >= 3 ? "alarm-major" : level >= 2 ? "alarm-medium" : "alarm-low";
-  return `<span class="alarmBadge ${cls}">${level >= 3 ? "🚨" : "⚠️"} ${escapeHtml(label)}</span>`;
+  const hint = showConfirmed ? ' title="Poslední potvrzený stupeň podle HZS"' : "";
+  return `<span class="alarmBadge ${cls}"${hint}>${level >= 3 ? "🚨" : "⚠️"} ${escapeHtml(label)}</span>`;
 }
+
 
 function majorReasonText(it) {
   return it?.major_reason || it?.majorReason || "";
@@ -1302,8 +1311,8 @@ function renderMajorEvents(items = []) {
 
   summary.innerHTML = `
     <div class="majorKpi"><span>Významné</span><b>${major.length}</b></div>
-    <div class="majorKpi alarm-major"><span>III. stupeň</span><b>${level3}</b></div>
-    <div class="majorKpi alarm-special"><span>Zvláštní / IV.</span><b>${level4}</b></div>
+    <div class="majorKpi alarm-major"><span>Nejvyšší: III.</span><b>${level3}</b></div>
+    <div class="majorKpi alarm-special"><span>Nejvyšší: zvláštní / IV.</span><b>${level4}</b></div>
     <div class="majorKpi"><span>Aktivní významné</span><b>${activeMajor}</b></div>
   `;
 
@@ -1321,7 +1330,7 @@ function renderMajorEvents(items = []) {
           <span>${escapeHtml(it.city_text || it.place_text || "")} • ${statusEmoji(it)} ${escapeHtml(statusLabelForEvent(it))} ${carryoverBadgeHtml(it)}</span>
           <small>${escapeHtml(majorReasonText(it) || "významná událost")}</small>
         </div>
-        <div>${alarmLevelBadge(it)} <button type="button" class="btn miniBtn adminOnly majorManualEditBtn" data-event-id="${escapeHtml(it.id || "")}">Edit</button></div>
+        <div>${alarmLevelBadge(it, "peak")} <button type="button" class="btn miniBtn adminOnly majorManualEditBtn" data-event-id="${escapeHtml(it.id || "")}">Edit</button></div>
       </div>
     `;
   }).join("");
@@ -1700,6 +1709,7 @@ function renderMapIncidents(items=mapIncidentsCurrentItems, options={}) {
          : `<b class="mapIncidentTitle">${title}</b>`}
         <small>${place} · ${status}${position ? (FireWatchData.mapLocationKind?.(it)==="exact" ? " · přesná poloha" : " · přibližná poloha") : " · bez zobrazené polohy"}</small>
         <small>${escapeHtml(fmtDate)}</small>
+        ${typeof alarmLevelBadge === "function" ? alarmLevelBadge(it) : ""}
       </div></div>
       <button type="button" class="btn eventDetailBtn mapIncidentDetail" data-event-id="${id}" aria-label="Detail: ${title}">Detail</button>
     </li>`;
@@ -1844,7 +1854,7 @@ function renderMap(items, {query}={}) {
     const it=group.find(FireWatchData.isActive)||group[0];mapped+=group.length;
     const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(FireWatchData.isActive)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
     const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1});
-    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(sourceLabel(ev))+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(FireWatchData.isActive(ev)?'active':'closed')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
+    const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(sourceLabel(ev))+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(FireWatchData.isActive(ev)?'active':'closed')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+(typeof alarmLevelBadge==='function'&&alarmLevelBadge(ev)?alarmLevelBadge(ev)+'<br>':'')+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
     marker.bindPopup('<div class="fw-map-popup">'+(group.length>1?'<p>'+group.length+' událostí na stejném místě</p>':'')+popup+'</div>',{maxWidth:340,keepInView:true,autoPanPadding:[16,16]});
     const layer=sourceLayers[it.source] || sourceLayers.stredocesky;
     marker.addTo(layer);mapEventPoints.push([it.lat,it.lon]);
@@ -4107,7 +4117,7 @@ function renderManualQuickListTarget(listId, statusId, searchId, items = __manua
 
   list.innerHTML = filtered.slice(0, 80).map((it) => {
     const meta = typeMeta(it.event_type);
-    const alarm = alarmLevelBadge(it);
+    const alarm = alarmLevelBadge(it, "peak");
     return `
       <div class="manualQuickItem ${isMajorEventItem(it) ? "is-major" : ""}">
         <div>

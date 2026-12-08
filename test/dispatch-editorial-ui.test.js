@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 test('editorial controls become visible for the confirmed admin role and hide again on logout',()=>{
   const read=file=>readFileSync(new URL('../public/'+file,import.meta.url),'utf8');
   assert.match(read('index.html'),/<details class="reportAuthorControls" id="dispatchStoryAdmin" hidden>/);
-  assert.match(read('index.html'),/dispatch-stories\.js\?v=alarm-updates-1/);
+  assert.match(read('index.html'),/dispatch-stories\.js\?v=story-controls-1/);
   const admin={hidden:true,open:false,addEventListener(){}};
   const queue={child:'draft',replaceChildren(){this.child=null;}};
   const context={window:{},Intl,document:{getElementById(id){
@@ -33,4 +33,6 @@ test('official follow-up labels last confirmed and historical alarm levels separ
   assert.match(read('app.js'),/Nejvyšší vyhlášený stupeň/);
   assert.match(read('app.js'),/Poslední potvrzený stupeň podle HZS/);
   assert.match(read('dispatch-stories.js'),/Poslední potvrzený HZS/);
+  assert.match(read('dispatch-stories.js'),/Odstranit příspěvek/);
+  assert.match(read('dispatch-stories.js'),/window\.confirm/);
 });

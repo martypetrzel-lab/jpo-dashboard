@@ -3647,6 +3647,11 @@ app.post("/api/admin/dispatch-stories/:id/publish",requireAdmin,safeRoute(async(
   if(!item)return res.status(409).json({ok:false,error:'invalid_or_duplicate_story'});
   res.json({ok:true,item});
 }));
+app.post("/api/admin/dispatch-stories/:id/remove-entry",requireAdmin,safeRoute(async(req,res)=>{
+  const item=await editorial.removeEntry(req.params.id,req.body?.at);
+  if(!item)return res.status(409).json({ok:false,error:'story_entry_not_found_or_changed'});
+  res.json({ok:true,item});
+}));
 app.post("/api/admin/dispatch-stories/:id/withdraw",requireAdmin,safeRoute(async(req,res)=>{
   const item=await editorial.withdraw(req.params.id);
   if(!item)return res.status(404).json({ok:false,error:'story_not_published'});
@@ -3871,7 +3876,13 @@ app.get('/api/events', async (req,res) => {
     if(!/^\d+$/.test(raw)||Number(raw)<1)return res.status(400).json({ok:false,error:'bad_limit'});
     const limit=Math.min(Number(raw),2000),filters=parseFilters(req);
     const [rows,totalMatching,dataStatus]=await Promise.all([getEventsFiltered(filters,limit),countEventsFiltered(filters),getPublicDataStatus()]);
-    res.json({ok:true,filters,limit,total_matching:totalMatching,backfilled_coords:0,backfilled_durations:0,data_status:dataStatus,items:rows.map(row=>publicEventGeo(annotateEventTime(row)))});
+    const alarmRows=rows.filter(row=>row.source==='stredocesky'&&Number(row.alarm_level)>=2);
+    const alarms=await editorial.latestPublishedAlarms(alarmRows.map(row=>row.id)).catch(()=>new Map());
+    const items=rows.map(row=>{
+      const event=publicEventGeo(annotateEventTime(row)),alarm=alarms.get(row.id);
+      return alarm?{...event,editorial_alarm:alarm}:event;
+    });
+    res.json({ok:true,filters,limit,total_matching:totalMatching,backfilled_coords:0,backfilled_durations:0,data_status:dataStatus,items});
   }catch(e){if(e.status!==400)console.error('[events]',e.code||'database_error');res.status(e.status===400?400:500).json({ok:false,error:e.status===400?'bad_filters':'events_failed'});}
 });
 // Statistics use the same validated period and source filters as the event list.

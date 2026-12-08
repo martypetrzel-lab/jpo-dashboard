@@ -164,7 +164,7 @@ test('actual HTTP routes reject anonymous editorial reads and mutations, and new
     assert.match(page,/Zprávy ze zásahů/);
     assert.equal((await fetch(base+'/dispatch-stories.js')).status,200);
     assert.equal((await fetch(base+'/api/admin/dispatch-stories')).status,401);
-    for(const action of ['research','publish','withdraw']){
+    for(const action of ['research','publish','remove-entry','withdraw']){
       assert.equal((await fetch(base+'/api/admin/dispatch-stories/central/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
     }
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
@@ -229,6 +229,78 @@ test('FireWatch rechecks the published original and appends a confirmed downgrad
     assert.deepEqual(unchanged,{verified_alarm_level:3,status_text:'ACTIVE'});
     await service.withdraw('tracked');
     assert.equal((await recheck()).alarm_updates,0);
-    assert.equal(await service.latestPublishedAlarm('tracked'),null);
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,1);
   }finally{await db.close();}
+});
+
+test('removing a single publication preserves other entries and independent official grade evidence',async()=>{
+  const db=new PGlite();
+  try{
+    await db.exec(`CREATE TABLE events (
+      id text PRIMARY KEY, source text, city_text text, district_text text, event_type text,
+      is_jpo_event bool, source_kind text, verified_alarm_level int, first_seen_at timestamptz,
+      registered_at timestamptz, reported_at text, start_time_source text, start_time_iso text, status_text text);
+      INSERT INTO events VALUES ('tracked','stredocesky','Osov','Beroun','fire',true,'esp',3,NOW(),null,null,null,null,'ACTIVE');`);
+    await ensureEditorialSchema(db);
+    const start='2026-12-07T21:00:00+00:00',update='2026-12-08T10:12:00+00:00';
+    const original={title:'První veřejná zpráva',text:'Informace o zásahu',url,at:start};
+    const lowering={title:'Nové potvrzení stupně',text:'Poslední potvrzený stupeň byl I.',url,at:update,alarm_level:1};
+    await db.query("INSERT INTO dispatch_editorial(event_id,published,published_at) VALUES('tracked',$1::jsonb,$2::timestamptz)",[JSON.stringify([original,lowering]),update]);
+    const service=makeDispatchEditorial(db);
+    assert.deepEqual((await service.listPublic('tracked'))[0].published,[original,lowering]);
+    assert.deepEqual([...(await service.latestPublishedAlarms(['tracked','missing'])).keys()],['tracked']);
+    assert.equal(await service.removeEntry('tracked','not-a-date'),null);
+    assert.equal(await service.removeEntry('other',update),null);
+    assert.ok(await service.removeEntry('tracked',update));
+    assert.equal(await service.removeEntry('tracked',update),null);
+    assert.deepEqual((await service.listPublic('tracked'))[0].published,[original]);
+    assert.deepEqual((await service.listAdmin('tracked'))[0].published,[original]);
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,1);
+    assert.ok(await service.removeEntry('tracked',start));
+    assert.deepEqual(await service.listPublic('tracked'),[]);
+    assert.deepEqual((await service.listAdmin('tracked'))[0].published,[]);
+    const row=(await db.query("SELECT published,auto_blocked FROM dispatch_editorial WHERE event_id='tracked'")).rows[0];
+    assert.ok(row.auto_blocked&&row.published.every(entry=>entry.hidden));
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,1);
+    assert.deepEqual((await db.query('SELECT verified_alarm_level,status_text FROM events')).rows[0],{verified_alarm_level:3,status_text:'ACTIVE'});
+  }finally{await db.close();}
+});
+
+test('public event overview exposes the official current alarm; only admin can remove a news entry',async()=>{
+  const {createTestDatabase}=await import('../test-support/database.js');
+  const {pool}=await import('../db.js');
+  const database=await createTestDatabase(),server=app.listen(0,'127.0.0.1');
+  await new Promise(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+server.address().port;
+  const get=path=>fetch(base+path).then(r=>r.json());
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',
+    headers:{'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(body)});
+  const route='/api/admin/dispatch-stories/overview-alarm/remove-entry';
+  try{
+    await pool.query(`INSERT INTO events(id,title,link,city_text,pub_date,source,event_type,alarm_level,alarm_level_text,verified_alarm_level,status_source,status_text)
+      VALUES('overview-alarm','Požár skladu','https://example.test/overview','Osov',$1,'stredocesky','fire',3,'III. stupeň poplachu',3,'explicit_open','probíhá zásah')`,[new Date().toISOString()]);
+    const old='2026-12-07T21:00:00+00:00',at='2026-12-08T10:12:00+00:00';
+    const original={title:'První veřejná zpráva',text:'Informace o zásahu',url,at:old};
+    const lowering={title:'Nové potvrzení stupně',text:'Poslední potvrzený stupeň byl I.',url,at,alarm_level:1};
+    await pool.query("INSERT INTO dispatch_editorial(event_id,published,published_at) VALUES('overview-alarm',$1::jsonb,$2::timestamptz)",[JSON.stringify([original,lowering]),at]);
+    const verifyEvent=async()=>{
+      const overview=await get('/api/events?day=all&source=stredocesky');
+      const row=overview.items.find(e=>e.id==='overview-alarm');
+      assert.equal(row.alarm_level,3);assert.equal(row.editorial_alarm.level,1);assert.equal(row.is_closed,false);
+      const detail=await get('/api/events/overview-alarm/detail');
+      assert.deepEqual(detail.event.editorial_alarm,row.editorial_alarm);
+    };
+    await verifyEvent();
+    assert.equal((await post(route,{at})).status,401);
+    const register=await post('/api/auth/register',{username:'editorial.test',password:'only-a-test-P0ssword!'});
+    assert.equal(register.status,200);
+    const cookie=register.headers.get('set-cookie').split(';')[0];
+    assert.equal((await post(route,{at},cookie)).status,403);
+    await pool.query("UPDATE users SET role='admin' WHERE username='editorial.test'");
+    assert.equal((await post(route,{at},cookie)).status,200);
+    assert.equal((await post(route,{at},cookie)).status,409);
+    const story=await get('/api/dispatch-stories?event=overview-alarm');
+    assert.deepEqual(story.items[0].published,[original]);
+    await verifyEvent();
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await database.close();}
 });

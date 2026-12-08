@@ -117,7 +117,22 @@
     }
     if(row.published.length){
       card.append(link(storyUrl(row.id),'Otevřít zveřejněnou zprávu'));
-      const hide=btn('Stáhnout z webu',async()=>{
+      const publishedList=el('ul',null,'dispatchTimeline');
+      for(const entry of [...row.published].reverse()){
+        const item=el('li');
+        const remove=btn('Odstranit příspěvek',async()=>{
+          if(!window.confirm('Odstranit tento příspěvek z veřejné časové osy? Samotný zásah ani potvrzený stupeň se nezmění.'))return;
+          remove.disabled=true;
+          try{
+            await api(root+'/remove-entry',{at:entry.at});
+            await loadPublic();await loadQueue('Příspěvek byl odstraněn z webu.');
+          }catch{feedback.textContent='Příspěvek se nepodařilo odstranit. Obnov redakci a zkus to znovu.';remove.disabled=false;}
+        });
+        remove.setAttribute('aria-label','Odstranit příspěvek: '+entry.title);
+        item.append(el('strong',entry.title),el('p',dates(entry.at),'hint'),remove);publishedList.append(item);
+      }
+      card.append(publishedList);
+      const hide=btn('Stáhnout celou zprávu z webu',async()=>{
         if(!window.confirm('Stáhnout celou zprávu včetně zveřejněné časové osy?'))return;
         hide.disabled=true;
         try{await api(root+'/withdraw',{});await loadPublic();await loadQueue('Zpráva byla stažena z webu.');}
