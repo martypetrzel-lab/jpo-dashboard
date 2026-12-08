@@ -3,6 +3,7 @@ import { selectDispatchPlan } from "./dispatch-plan.js";
 import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
 import { makePkrEditorial } from './pkr-editorial.js';
+import { hzsRegions, makeHzsNews } from "./hzs-news.js";
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
@@ -3637,6 +3638,21 @@ app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.json({ok:true,items:await editorial.listPublic(id)});
 }));
+const hzsNews=makeHzsNews(pool);
+app.get("/api/hzs-news",safeRoute(async(req,res)=>{
+  const region=req.query.region??null;
+  if(region!==null&&!hzsRegions.has(region))return res.status(400).json({ok:false,error:'unknown_hzs_region'});
+  res.set('Cache-Control','no-store').json({ok:true,
+    regions:[...hzsRegions.values()].map(({id,label})=>({id,label})),items:await hzsNews.list(region)});
+}));
+app.post("/api/admin/hzs-news/:id/hide",requireAdmin,safeRoute(async(req,res)=>{
+  if(req.body?.confirmed!==true)return res.status(400).json({ok:false,error:'confirmation_required'});
+  const hidden=await hzsNews.hide(req.params.id);
+  if(!hidden)return res.status(404).json({ok:false,error:'news_not_found'});
+  await insertAudit({userId:req.auth?.user?.id||null,username:req.auth?.user?.username||null,
+    action:'hide_hzs_news',details:req.params.id,ip:getClientIp(req)});
+  res.json({ok:true});
+}));
 const pkrEditorial=makePkrEditorial(pool);
 app.get("/api/admin/dispatch-stories/pkr",requireAdmin,safeRoute(async(_req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -4355,6 +4371,13 @@ const editorialTick=(startup=false)=>{
 };
 const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(editorialTick,10*60*1000);
 if(editorialTimer)editorialTick(true);
+const runHzsNews=()=>hzsNews.run().then(result=>{
+  if(result) console.info('[hzs-regional-news]',JSON.stringify(result));
+}).catch(()=>console.warn('[hzs-regional-news] check_failed'));
+const hzsNewsTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'||process.env.HZS_REGIONAL_NEWS==='0'
+  ? null : setInterval(runHzsNews,10*60*1000);
+if(hzsNewsTimer)void runHzsNews();
+
 
 
 const server = http.createServer(app);
@@ -4416,6 +4439,7 @@ async function shutdown(signal) {
   clearInterval(reportsTimer);
   if(facebookTimer)clearInterval(facebookTimer);
   if(editorialTimer)clearInterval(editorialTimer);
+  if(hzsNewsTimer)clearInterval(hzsNewsTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   await new Promise((resolve) => server.close(resolve));
