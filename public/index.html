@@ -22,7 +22,7 @@
 
   <link rel="stylesheet" href="interface.css?v=dispatch-stories-2" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=map-traffic-1" />
+  <link rel="stylesheet" href="responsive.css?v=admin-sections-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -899,21 +899,74 @@
   <div id="adminModal" class="modal modalWide" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
     <div class="modalHeader">
       <div>
-        <div id="adminTitle" class="modalTitle">Admin panel</div>
-        <div class="modalHint">Uživatelé + výchozí nastavení směn (HZS/HZSP).</div>
+        <div id="adminTitle" class="modalTitle">Administrace</div>
+        <div class="modalHint">Příjem dat, správa výjezdů, účtů a údržba.</div>
       </div>
       <button class="btn" id="adminCloseBtn" title="Zavřít">✕</button>
     </div>
+    <nav class="adminPanelNav" aria-label="Sekce administrace">
+      <button type="button" class="btn" data-admin-view="operations" aria-controls="adminSection-operations" aria-pressed="true">Provoz</button>
+      <button type="button" class="btn" data-admin-view="incidents" aria-controls="adminSection-incidents" aria-pressed="false">Výjezdy</button>
+      <button type="button" class="btn" data-admin-view="users" aria-controls="adminSection-users" aria-pressed="false">Uživatelé</button>
+      <button type="button" class="btn" data-admin-view="maintenance" aria-controls="adminSection-maintenance" aria-pressed="false">Údržba</button>
+    </nav>
     <div class="modalBody">
-      <div class="adminGrid">
+      <section id="adminSection-operations" class="adminPanelSection" aria-label="Provoz" data-admin-panel="operations">
+        <div class="adminCard adminDiagnosticsCard">
+          <div class="adminCardHeader">
+            <div class="adminCardTitle">Diagnostika příjmu dat</div>
+            <div class="hint">Stav ESP, příjem z jednotlivých zdrojů a vyhledávání v uložených výjezdech.</div>
+          </div>
+
+          <div id="espDeviceStatus" class="espDeviceStatus" aria-live="polite">
+            <div class="espDeviceIdentity">
+              <span id="espOnlineState" class="espOnlineState isUnknown">ESP zatím bez telemetrie</span>
+              <strong>Heltec WiFi LoRa 32 V4</strong>
+              <small id="espFirmware">Firmware —</small>
+            </div>
+            <div class="espBatteryBlock">
+              <div class="espBatteryReadout">
+                <span id="espBatteryPercent">— %</span>
+                <small id="espBatteryVoltage">— V</small>
+              </div>
+              <div class="espBatteryShell" role="meter" aria-label="Baterie ESP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span id="espBatteryFill" class="espBatteryFill" style="width:0%"></span>
+              </div>
+              <strong id="espBatteryRuntime">Výdrž: čekám na měření baterie.</strong>
+              <small id="espBatteryMeasured"></small>
+            </div>
+            <div class="espDeviceTimes">
+              <span><b>Poslední spojení:</b> <span id="espLastSeen">—</span></span>
+              <span><b>Poslední RSS:</b> <span id="espLastRss">—</span></span>
+            </div>
+          </div>
+
+          <div id="ingestDiagnosticsSummary" class="diagnosticsSummary">
+            Načti diagnostiku příjmu dat.
+          </div>
+
+          <div class="adminRow" style="margin-top:10px;">
+            <button id="loadIngestDiagnosticsBtn" class="btn" type="button">Načíst diagnostiku</button>
+            <button id="testRssConnectionBtn" class="btn" type="button">Otestovat RSS</button>
+            <input id="adminEventSearchInput" aria-label="Hledat výjezd v databázi" class="miniInput" placeholder="Hledat výjezd v DB: město, název, ID…" />
+            <button id="adminEventSearchBtn" class="btn" type="button">Hledat</button>
+          </div>
+
+          <div id="rssConnectionTestResult" class="diagnosticsSummary" style="display:none; margin-top:10px;"></div>
+
+          <div id="adminEventSearchResults" class="adminSearchResults"></div>
+          <div id="ingestDiagnosticsLog" class="ingestDiagnosticsLog"></div>
+        </div>
+
+      <div class="adminOverviewGrid">
         <div class="adminCard">
           <div class="adminCardHeader">
             <div class="adminCardTitle">Nastavení</div>
-            <div class="hint">Výchozí režim směn pro public (globální default)</div>
+            <div class="hint">Výchozí režim směn na veřejném webu</div>
           </div>
           <div class="adminRow">
             <label class="miniToggle" style="width:100%;">
-              <span style="opacity:.85; margin-right:8px;">Default:</span>
+              <span style="opacity:.85; margin-right:8px;">Výchozí směna:</span>
               <select id="adminDefaultShift" class="miniSelect" style="min-width:160px;">
                 <option value="HZS">HZS 07:00</option>
                 <option value="HZSP">HZSP 06:00</option>
@@ -925,10 +978,51 @@
         </div>
 
 
+        <div class="adminCard">
+          <div class="adminCardHeader">
+            <div class="adminCardTitle">Návštěvnost webu</div>
+            <div class="hint">Počítá se počet načtení stránky (PUBLIC/OPS/ADMIN). Zobrazení je jen pro admina.</div>
+          </div>
+          <div class="splitStats" style="margin-top:10px;">
+            <div class="splitCard">
+              <div class="splitValue" id="visitsToday">—</div>
+              <div class="splitLabel">Dnes</div>
+            </div>
+            <div class="splitCard">
+              <div class="splitValue" id="visits7">—</div>
+              <div class="splitLabel">7 dní</div>
+            </div>
+            <div class="splitCard">
+              <div class="splitValue" id="visits30">—</div>
+              <div class="splitLabel">30 dní</div>
+            </div>
+          </div>
+          <div class="hint" id="visitsMsg" style="min-height:18px; margin-top:6px;"></div>
+        </div>
+      </div>
+      </section>
+      <section id="adminSection-incidents" class="adminPanelSection" aria-label="Výjezdy" data-admin-panel="incidents" hidden>
+<div class="adminCard">
+        <section class="adminSection manualEditAdminBox">
+          <div class="sectionHead">
+            <div>
+              <h3>Ruční úprava zásahu</h3>
+              <p>Vyber událost a ručně nastav, zda probíhá, je ukončená, stupeň poplachu a časy pro přepočet délky.</p>
+            </div>
+          </div>
+          <div class="majorEventsControls">
+            <button id="adminManualQuickLoadBtn" class="btn primary" type="button">Načíst události k úpravě</button>
+            <input id="adminManualQuickSearch" class="adminManualQuickSearch" type="text" placeholder="Filtrovat název / město…" />
+            <span id="adminManualQuickStatus" class="hint">Po načtení klikni u události na „Upravit“.</span>
+          </div>
+          <div id="adminManualQuickList" class="manualQuickList adminManualQuickList"></div>
+        </section>
+
+</div>
         <div class="adminCard adminManualCreateCard">
           <div class="adminCardHeader">
             <div class="adminCardTitle">Ruční doplnění výjezdu</div>
-            <div class="hint">Vidí pouze admin. Veřejnost neuvidí, že byl výjezd doplněn ručně.</div>
+            <div class="hint">Výjezd po uložení uvidí i návštěvníci webu.</div>
           </div>
 
           <div class="adminManualGrid">
@@ -972,8 +1066,8 @@
               <input id="manualCreateEnd" class="miniInput" type="datetime-local" step="1" />
             </label>
 
-            <input id="manualCreateLat" class="miniInput" type="number" step="0.000001" placeholder="Latitude" />
-            <input id="manualCreateLon" class="miniInput" type="number" step="0.000001" placeholder="Longitude" />
+            <input id="manualCreateLat" aria-label="Zeměpisná šířka" class="miniInput" type="number" step="0.000001" placeholder="Zeměpisná šířka" />
+            <input id="manualCreateLon" aria-label="Zeměpisná délka" class="miniInput" type="number" step="0.000001" placeholder="Zeměpisná délka" />
 
             <textarea id="manualCreateDetail" class="miniInput span2" rows="4" placeholder="Veřejný detail / poznámka k události"></textarea>
           </div>
@@ -984,113 +1078,22 @@
             <span id="manualCreateMsg" class="hint"></span>
           </div>
         </div>
-
-        <div class="adminCard adminDiagnosticsCard">
-          <div class="adminCardHeader">
-            <div class="adminCardTitle">Diagnostika příjmu dat</div>
-            <div class="hint">RSS worker, GitHub Actions a příjem přes API. Pouze admin.</div>
-          </div>
-
-          <div id="espDeviceStatus" class="espDeviceStatus" aria-live="polite">
-            <div class="espDeviceIdentity">
-              <span id="espOnlineState" class="espOnlineState isUnknown">ESP zatím bez telemetrie</span>
-              <strong>Heltec WiFi LoRa 32 V4</strong>
-              <small id="espFirmware">Firmware —</small>
-            </div>
-            <div class="espBatteryBlock">
-              <div class="espBatteryReadout">
-                <span id="espBatteryPercent">— %</span>
-                <small id="espBatteryVoltage">— V</small>
-              </div>
-              <div class="espBatteryShell" role="meter" aria-label="Baterie ESP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <span id="espBatteryFill" class="espBatteryFill" style="width:0%"></span>
-              </div>
-              <strong id="espBatteryRuntime">Výdrž: čekám na měření baterie.</strong>
-              <small id="espBatteryMeasured"></small>
-            </div>
-            <div class="espDeviceTimes">
-              <span><b>Poslední spojení:</b> <span id="espLastSeen">—</span></span>
-              <span><b>Poslední RSS:</b> <span id="espLastRss">—</span></span>
-            </div>
-          </div>
-
-          <div id="ingestDiagnosticsSummary" class="diagnosticsSummary">
-            Načti diagnostiku příjmu dat.
-          </div>
-
-          <div class="adminRow" style="margin-top:10px;">
-            <button id="loadIngestDiagnosticsBtn" class="btn" type="button">Načíst diagnostiku</button>
-            <button id="testRssConnectionBtn" class="btn" type="button">Otestovat RSS</button>
-            <input id="adminEventSearchInput" class="miniInput" placeholder="Hledat výjezd v DB: město, název, ID…" />
-            <button id="adminEventSearchBtn" class="btn" type="button">Hledat</button>
-          </div>
-
-          <div id="rssConnectionTestResult" class="diagnosticsSummary" style="display:none; margin-top:10px;"></div>
-
-          <div id="adminEventSearchResults" class="adminSearchResults"></div>
-          <div id="ingestDiagnosticsLog" class="ingestDiagnosticsLog"></div>
-        </div>
-
-        <div class="adminCard">
-          <div class="adminCardHeader">
-            <div class="adminCardTitle">Vytvořit uživatele</div>
-            <div class="hint">Role public, ops, editor a admin; možnost vypnutí účtu.</div>
-          </div>
-          <div class="adminRow" style="flex-wrap:wrap; gap:10px;">
-            <input id="newUser" class="miniInput" placeholder="username" style="min-width:140px;" />
-            <input id="newPass" class="miniInput" placeholder="heslo (min 6)" type="password" style="min-width:160px;" />
-            <select id="newRole" class="miniSelect" style="min-width:110px;">
-              <option value="public">public</option>
-              <option value="ops">ops</option>
-              <option value="editor">editor</option>
-              <option value="admin">admin</option>
-            </select>
-            <label class="check" style="margin:0;">
-              <input id="newEnabled" type="checkbox" checked />
-              <span>enabled</span>
-            </label>
-            <button id="createUserBtn" class="btn primary">Vytvořit</button>
-          </div>
-          <div class="hint" id="adminCreateMsg" style="min-height:18px;"></div>
-        </div>
-      
-        <div class="adminCard">
-          <div class="adminCardHeader">
-            <div class="adminCardTitle">Návštěvnost webu</div>
-            <div class="hint">Počítá se počet načtení stránky (PUBLIC/OPS/ADMIN). Zobrazení je jen pro admina.</div>
-          </div>
-          <div class="splitStats" style="margin-top:10px;">
-            <div class="splitCard">
-              <div class="splitValue" id="visitsToday">—</div>
-              <div class="splitLabel">Dnes</div>
-            </div>
-            <div class="splitCard">
-              <div class="splitValue" id="visits7">—</div>
-              <div class="splitLabel">7 dní</div>
-            </div>
-            <div class="splitCard">
-              <div class="splitValue" id="visits30">—</div>
-              <div class="splitLabel">30 dní</div>
-            </div>
-          </div>
-          <div class="hint" id="visitsMsg" style="min-height:18px; margin-top:6px;"></div>
-        </div>
-</div>
-
-      <div class="adminCard" style="margin-top:12px;">
+      </section>
+      <section id="adminSection-users" class="adminPanelSection" aria-label="Uživatelé" data-admin-panel="users" hidden>
+      <div class="adminCard">
         <div class="adminCardHeader">
           <div class="adminCardTitle">Uživatelé</div>
-          <div class="hint">Klikni na roli nebo enabled pro rychlou úpravu, reset hesla přes tlačítko.</div>
+          <div class="hint">Roli a aktivitu účtu lze upravit přímo v tabulce.</div>
         </div>
         <div class="tableWrap" role="region" aria-label="Uživatelé" tabindex="0">
           <table>
             <thead>
               <tr>
                 <th>ID</th>
-                <th>Username</th>
+                <th>Uživatelské jméno</th>
                 <th>Role</th>
-                <th>Enabled</th>
-                <th>Last login</th>
+                <th>Aktivní</th>
+                <th>Poslední přihlášení</th>
                 <th>Akce</th>
               </tr>
             </thead>
@@ -1100,7 +1103,30 @@
         <div class="hint" id="adminUsersMsg" style="min-height:18px; margin-top:6px;"></div>
       </div>
 
-      <div class="adminCard" style="margin-top:12px;">
+        <div class="adminCard">
+          <div class="adminCardHeader">
+            <div class="adminCardTitle">Vytvořit uživatele</div>
+            <div class="hint">Role public, ops, editor a admin; možnost vypnutí účtu.</div>
+          </div>
+          <div class="adminRow" style="flex-wrap:wrap; gap:10px;">
+            <input id="newUser" class="miniInput" placeholder="Uživatelské jméno" aria-label="Uživatelské jméno" autocomplete="off" />
+            <input id="newPass" class="miniInput" placeholder="Heslo (min. 6 znaků)" type="password" aria-label="Nové heslo" autocomplete="new-password" />
+            <select id="newRole" class="miniSelect" aria-label="Role nového uživatele">
+              <option value="public">public</option>
+              <option value="ops">ops</option>
+              <option value="editor">editor</option>
+              <option value="admin">admin</option>
+            </select>
+            <label class="check adminAccountToggle">
+              <input id="newEnabled" type="checkbox" checked />
+              <span>Aktivní účet</span>
+            </label>
+            <button id="createUserBtn" class="btn primary">Vytvořit</button>
+          </div>
+          <div class="hint" id="adminCreateMsg" style="min-height:18px;"></div>
+        </div>
+      
+      <div class="adminCard">
         <div class="adminCardHeader">
           <div class="adminCardTitle">Žádosti o OPS oprávnění</div>
           <div class="hint">Uživatelé se mohou registrovat jako PUBLIC a požádat o OPS. Admin žádost ručně schvaluje.</div>
@@ -1111,7 +1137,7 @@
               <tr>
                 <th>Žádost</th>
                 <th>Uživatel</th>
-                <th>Čas aktualizace zdroje / události</th>
+                <th>Odesláno</th>
                 <th>Akce</th>
               </tr>
             </thead>
@@ -1120,45 +1146,29 @@
         </div>
         <div class="hint" id="opsReqMsg" style="min-height:18px; margin-top:6px;"></div>
       </div>
-
-      <div class="adminCard" style="margin-top:12px;">
-        <div class="adminCardHeader">
-          <div class="adminCardTitle">
+      </section>
+      <section id="adminSection-maintenance" class="adminPanelSection" aria-label="Údržba" data-admin-panel="maintenance" hidden>
+<div class="adminCard">
         <section class="adminSection majorBackfillAdminBox">
           <div class="sectionHead">
             <div>
               <h3>Významné události / stupeň poplachu</h3>
-              <p>Zpětně projde uložené události a doplní III. stupeň, zvláštní stupeň a stav „probíhá zásah“.</p>
+              <p>Přepočet mění záznamy v databázi. Používá uložené údaje; neověřuje aktuální stav u zdroje.</p>
             </div>
           </div>
           <div class="majorEventsControls">
             <button id="adminMajorBackfillBtn" class="btn primary" type="button">Přepočítat stupně poplachu</button>
             <button id="adminMajorReloadBtn" class="btn" type="button">Načíst významné</button>
-            <button id="adminRecheckStatusesBtn" class="btn" type="button">Překontrolovat stavy z RSS</button>
+            <button id="adminRecheckStatusesBtn" class="btn" type="button">Přepočítat stavy z uložených dat</button>
             <span id="adminMajorBackfillStatus" class="hint"></span>
           </div>
-        </section>
-
-        <section class="adminSection manualEditAdminBox">
-          <div class="sectionHead">
-            <div>
-              <h3>Ruční úprava zásahu</h3>
-              <p>Vyber událost a ručně nastav, zda probíhá, je ukončená, stupeň poplachu a časy pro přepočet délky.</p>
-            </div>
-          </div>
-          <div class="majorEventsControls">
-            <button id="adminManualQuickLoadBtn" class="btn primary" type="button">Načíst události k úpravě</button>
-            <input id="adminManualQuickSearch" class="adminManualQuickSearch" type="text" placeholder="Filtrovat název / město…" />
-            <span id="adminManualQuickStatus" class="hint">Po načtení klikni u události na „Upravit“.</span>
-          </div>
-          <div id="adminManualQuickList" class="manualQuickList adminManualQuickList"></div>
         </section>
 
         <section class="adminSection durationRecomputeAdminBox">
           <div class="sectionHead">
             <div>
               <h3>Přepočet délky zásahů</h3>
-              <p>Přepočítá uložené délky podle pravidla: první zjištění události → změna na ukončeno.</p>
+              <p>Přepočet a čištění mění uložené délky. Chybějící údaje nejsou důvodem k doplnění času odhadem.</p>
             </div>
           </div>
           <div class="majorEventsControls">
@@ -1171,7 +1181,7 @@
         <section class="adminSection reconciliationAdminBox">
           <div class="sectionHead"><div>
             <h3>Synchronizace událostí se zdroji</h3>
-            <p>Kontroluje uložené události podle jejich stabilního ID. Chybějící položka v RSS sama o sobě událost neukončí.</p>
+            <p>Začni náhledem nebo auditem bez změn. Bez náhledu může synchronizace upravit databázi. Zmizení položky z RSS samo o sobě událost neukončí.</p>
           </div></div>
           <div class="majorEventsControls" style="flex-wrap:wrap">
             <label>Zdroj <select id="reconciliationSource"><option value="all">Všechny zdroje</option><option value="stredocesky">Středočeský kraj</option><option value="pardubicky">Pardubický kraj</option><option value="praha">Praha</option></select></label>
@@ -1179,7 +1189,7 @@
             <label><input id="reconciliationDryRun" type="checkbox" checked> Pouze náhled změn</label>
             <button id="reconciliationStartBtn" class="btn primary" type="button">Spustit kontrolu</button>
             <button id="reconciliationActiveBtn" class="btn" type="button">Zkontrolovat všechny aktivní nyní</button>
-            <button id="reconciliationAuditBtn" class="btn" type="button">Audit databáze</button>
+            <button id="reconciliationAuditBtn" class="btn" type="button">Audit databáze (bez změn)</button>
             <button id="reconciliationRefreshBtn" class="btn" type="button">Obnovit stav</button>
           </div>
           <p id="reconciliationStatus" class="hint" aria-live="polite"></p>
@@ -1189,13 +1199,16 @@
         </section>
 
 
-Události bez souřadnic</div>
+</div>
+      <div class="adminCard">
+        <div class="adminCardHeader">
+          <div class="adminCardTitle">Události bez souřadnic</div>
           <div class="hint">Doplnění souřadnic ručně nebo kliknutím do mapy. Projeví se všude (mapa, simulace, export, statistiky).</div>
         </div>
 
         <div class="adminRow" style="flex-wrap:wrap; gap:10px;">
           <button id="reloadMissingCoordsBtn" class="btn">Načíst</button>
-          <button id="autoGeocodeMissingBtn" class="btn primary">Auto doplnit GPS</button>
+          <button id="autoGeocodeMissingBtn" class="btn primary" title="Uloží dostupné souřadnice až u 10 událostí bez GPS.">Automaticky doplnit GPS</button>
           <span class="hint" id="missingCoordsInfo">—</span>
         </div>
 
@@ -1234,13 +1247,13 @@ Události bez souřadnic</div>
           <button id="pickOnMapBtn" class="btn">Vybrat na mapě</button>
           <button id="saveCoordsBtn" class="btn primary">Uložit</button>
           <button id="loadGeoSuggestionsBtn" class="btn">Návrhy GPS</button>
-          <button id="clearCoordsBtn" class="btn">Smazat</button>
+          <button id="clearCoordsBtn" class="btn">Smazat souřadnice</button>
         </div>
         <div id="geoSuggestionsBox" class="geoSuggestionsBox"></div>
         <div class="geoAuditPanel"><button id="loadGeoDiagnosticsBtn" type="button" class="btn">Diagnostika podezřelých poloh</button><button id="previewGeoRepairBtn" type="button" class="btn">Náhled nového geokódování</button><button id="applyGeoRepairBtn" type="button" class="btn" disabled>Potvrdit opravu jedné události</button><p id="geoDiagnosticsInfo"></p><div id="geoDiagnosticsList"></div></div>
         <div class="hint" id="coordsMsg" style="min-height:18px; margin-top:6px;"></div>
       </div>
-
+      </section>
     </div>
   </div>
 
@@ -1318,7 +1331,7 @@ Události bez souřadnic</div>
   <script src="dispatch-stories.js?v=pkr-review-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
   <script src="live-tab.js?v=1"></script>
-  <script src="app.js?v=esp-battery-1"></script>
+  <script src="app.js?v=esp-battery-admin-sections-1"></script>
 
   
 </div>
