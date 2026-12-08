@@ -1,3 +1,4 @@
+import { makeDispatchEditorial } from './dispatch-editorial.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
@@ -3602,6 +3603,35 @@ app.get("/api/admin/events/search", requireAdmin, safeRoute(async (req, res) => 
   }
 }));
 
+const editorial=makeDispatchEditorial(pool);
+app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
+  const id=typeof req.query.event==='string'?req.query.event.slice(0,200):null;
+  res.setHeader('Cache-Control','no-store');
+  res.json({ok:true,items:await editorial.listPublic(id)});
+}));
+app.get("/api/admin/dispatch-stories",requireAdmin,safeRoute(async(req,res)=>{
+  const term=typeof req.query.q==='string'?req.query.q.trim().slice(0,100):'';
+  res.setHeader('Cache-Control','no-store');
+  res.json({ok:true,items:await editorial.listAdmin(term)});
+}));
+app.post("/api/admin/dispatch-stories/:id/research",requireAdmin,safeRoute(async(req,res)=>{
+  try{
+    const result=await editorial.research(req.params.id);
+    if(!result)return res.status(409).json({ok:false,error:'research_unavailable'});
+    res.json({ok:true,...result});
+  }catch{res.status(502).json({ok:false,error:'editorial_source_unavailable'});}
+}));
+app.post("/api/admin/dispatch-stories/:id/publish",requireAdmin,safeRoute(async(req,res)=>{
+  const item=await editorial.publish(req.params.id,req.body);
+  if(!item)return res.status(409).json({ok:false,error:'invalid_or_duplicate_story'});
+  res.json({ok:true,item});
+}));
+app.post("/api/admin/dispatch-stories/:id/withdraw",requireAdmin,safeRoute(async(req,res)=>{
+  const item=await editorial.withdraw(req.params.id);
+  if(!item)return res.status(404).json({ok:false,error:'story_not_published'});
+  res.json({ok:true,item});
+}));
+
 // ---------------- MANUAL EVENT EDIT ----------------
 // Editorial alarm classification is independent of observed status and clocks.
 app.post("/api/admin/events/:id/alarm", requireAdmin, safeRoute(async (req, res) => {
@@ -4247,6 +4277,12 @@ const facebookTimer=facebookDaily ? setInterval(()=>void facebookDaily.run(),150
 console.info('[facebook-daily]', facebookDaily?'configured':'waiting_for_token');
 if(facebookDaily)void facebookDaily.run();
 
+const runEditorial=()=>editorial.run().then(result=>{
+  if(result && (result.checked || result.source_errors))console.info('[dispatch-editorial]',JSON.stringify(result));
+}).catch(error=>console.warn('[dispatch-editorial]',error.code||'database_unavailable'));
+const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(()=>void runEditorial(),10*60*1000);
+if(editorialTimer)void runEditorial();
+
 
 const server = http.createServer(app);
 server.on("upgrade", (_req, socket) => { socket.end("HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n"); });
@@ -4306,6 +4342,7 @@ async function shutdown(signal) {
   clearInterval(activityInferenceTimer);
   clearInterval(reportsTimer);
   if(facebookTimer)clearInterval(facebookTimer);
+  if(editorialTimer)clearInterval(editorialTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   await new Promise((resolve) => server.close(resolve));

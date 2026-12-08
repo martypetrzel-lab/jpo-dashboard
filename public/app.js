@@ -3070,6 +3070,7 @@ const WORKSPACE_VIEWS = {
   analytics: { title:"Analytika", description:"Trendy, typy, vytížená období, kvalita dat a počasí v jednom pracovním pohledu.", sections:["dailyStatsCard","activeClosedCard","cityRankCard","longestEventsCard","statsProCard","regionalWeatherCard","watchCard"] },
   regions: { title:"Porovnání krajů", description:"Oddělené srovnání zásahů HZS/JPO a všech evidovaných krizových událostí.", sections:["regionComparisonCard"] },
   reports: { title:"Reporty a archiv", description:"Denní, týdenní a měsíční analytické souhrny s filtrováním a PDF exportem.", sections:["reportsArchiveCard"] },
+  dispatchStories: { title:"Zprávy ze zásahů", description:"Ověřené aktualizace a odkazy u vybraných zásahů.", sections:["dispatchStoriesCard"] },
   supporters: { title:"Podporovatelé", description:"Poděkování lidem, kteří pomáhají udržet FireWatch CZ v provozu.", sections:["supportersCard"] }
 };
 const WORKSPACE_SECTION_IDS = [...new Set(Object.values(WORKSPACE_VIEWS).flatMap(view=>view.sections))];
@@ -3108,6 +3109,7 @@ function setWorkspaceView(name,{updateUrl=true,focus=false}={}) {
   updateWorkspaceContext();
   updateMapWorkbenchControls();
   if(name==="regions"&&!regionComparisonPayload&&!regionComparisonRequest)loadRegionComparison();
+  if(name==="dispatchStories") window.FireWatchStories?.open();
   if (name!=="overview" || focus) setLandingVisible(false);
   if (name==="map") showMapWorkspace();
   document.querySelector(".skipLink")?.setAttribute("href",name==="map"?"#mapWorkspaceTitle":"#workspaceTitle");
@@ -3118,6 +3120,8 @@ function setWorkspaceView(name,{updateUrl=true,focus=false}={}) {
 function syncUrlWithFilters() {
   const f=getFiltersFromUi(),params=new URLSearchParams();
   if(currentWorkspaceView!=="overview")params.set("view",currentWorkspaceView);
+  const story=new URLSearchParams(location.search).get("story");
+  if(currentWorkspaceView==="dispatchStories" && story)params.set("story",story);
   if(f.day!=="today")params.set("day",f.day);
   if(f.day==="custom"&&f.from&&f.to){params.set("from",f.from);params.set("to",f.to);}
   if(f.type)params.set("type",f.type);if(f.city)params.set("q",f.city);if(f.district)params.set("district",f.district);if(f.status!=="all")params.set("status",f.status);if(f.source!=="all")params.set("source",f.source);if(f.month)params.set("month",f.month);
@@ -4945,6 +4949,7 @@ function isCurrentUserAdmin() {
 
 function syncAdminVisibility() {
   const isAdmin = isCurrentUserAdmin();
+  window.FireWatchStories?.auth(isAdmin);
   showEl("reportAuthorControls",!!currentUser && (currentUser.permissions?.canCreateReports === true || ["admin","editor"].includes(currentUser.role)));
 
   // Horní tlačítko Admin

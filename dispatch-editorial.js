@@ -1,0 +1,196 @@
+import { parse } from 'node-html-parser';
+import { createHash } from 'node:crypto';
+
+const origin = 'https://hzscr.gov.cz';
+const listing = origin + '/stredocesky-kraj/zpravodajstvi';
+const eligible = "source='stredocesky' AND is_jpo_event IS DISTINCT FROM false AND source_kind IS DISTINCT FROM 'manual'";
+const eventDate = "COALESCE(CASE WHEN start_time_source IN ('manual','explicit','rss_description','esp') THEN NULLIF(start_time_iso,'')::timestamptz END,NULLIF(reported_at,'')::timestamptz,registered_at,first_seen_at)";
+const fields = 'id,city_text,district_text,event_type,verified_alarm_level,' + eventDate + ' AS occurred_at';
+const types = Object.freeze({fire:'Požár',traffic:'Dopravní nehoda',technical:'Technická pomoc',rescue:'Záchrana',hazmat:'Únik nebezpečné látky',false_alarm:'Planý poplach'});
+const cues = Object.freeze({fire:/\bpozar\w*\b/,traffic:/\b(?:nehod\w*|srazk\w*)\b/,technical:/\btechnick\w* (?:pomoc|zasah)\w*\b/,rescue:/\b(?:zachran\w*|vyprost\w*)\b/,hazmat:/\bunik\w*\b/});
+const months = 'ledna unora brezna dubna kvetna cervna cervence srpna zari rijna listopadu prosince'.split(' ');
+const clean = v => typeof v === 'string' ? v.replace(/\s+/gu, ' ').trim() : '';
+const norm = v => clean(v).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+const dayFmt = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit'});
+const dayOf = value => {const t=new Date(value);return value && Number.isFinite(t.getTime()) ? dayFmt.format(t) : '';};
+
+function officialUrl(value) {
+  if(typeof value!=='string')return null;
+  try {
+    const u = new URL(value,origin);
+    return u.origin===origin && !u.username && !u.password && /^\/stredocesky-kraj\/[a-z\d][a-z\d-]{10,240}$/.test(u.pathname) && u.pathname!==new URL(listing).pathname ? origin+u.pathname : null;
+  } catch { return null; }
+}
+
+export function linkForPublication(value) {
+  if(typeof value!=='string')return null;
+  try {
+    const u=new URL(value);
+    if(u.protocol!=='https:' || u.port || u.username || u.password || value.length>700) return null;
+    if(officialUrl(value)) return officialUrl(value);
+    if(['www.facebook.com','facebook.com','m.facebook.com'].includes(u.hostname)
+      && (/^\/[\w.\d-]+\/posts\/[\w-]+\/?$/.test(u.pathname) || (u.pathname==='/permalink.php' && /^\d+$/.test(u.searchParams.get('story_fbid')||'') && /^\d+$/.test(u.searchParams.get('id')||'')))) return u.href;
+    return null;
+  } catch {return null;}
+}
+
+function sourceDay(lead) {
+  const match=norm(lead).match(/\b(\d{1,2})\.\s*(ledna|unora|brezna|dubna|kvetna|cervna|cervence|srpna|zari|rijna|listopadu|prosince) (20\d\d)\b/);
+  if(!match)return '';
+  return match[3]+'-'+String(months.indexOf(match[2])+1).padStart(2,'0')+'-'+match[1].padStart(2,'0');
+}
+function placeMatch(city,text) {
+  const words=norm(city).match(/[a-z0-9]+/g) || [];
+  if(!words.length)return false;
+  const last=words.pop();
+  // Czech locative forms are only hints, never authorization to publish.
+  const options=last.length>=4 ? [last,last+'e',last+'u',last.replace(/[yaoe]$/,'')+'ech',last.replace(/[aeo]$/,'')+'e',last.replace(/[yae]$/,'')+'ich',last.replace(/[yae]$/,'')+'emi'] : [last];
+  return new RegExp('(?:^|[^a-z0-9])'+[...words,'(?:'+options.join('|')+')'].join('[ -]')+'(?:$|[^a-z0-9])').test(norm(text));
+}
+export function collectEditorialLinks(html,event) {
+  const root=parse(html);
+  const links=new Set();
+  for(const a of root.querySelectorAll('main h3 a[href]')){
+    const u=officialUrl(a.getAttribute('href'));
+    if(u && placeMatch(event.city_text,a.text+' '+new URL(u).pathname) && cues[event.event_type]?.test(norm(a.text))) links.add(u);
+    if(links.size===3)break;
+  }
+  return [...links];
+}
+export function draftFromArticle(event,url,html) {
+  if(!officialUrl(url))return null;
+  const root=parse(html),heading=root.querySelector('main h1'), body=root.querySelector('#article-chapter-content');
+  const lead=heading?.parentNode?.parentNode?.querySelector('p')?.text || '';
+  if(!heading || !body || !lead || sourceDay(lead)!==dayOf(event.occurred_at)
+    || !cues[event.event_type]?.test(norm(heading.text)) || !placeMatch(event.city_text,lead))return null;
+  const title=(types[event.event_type]||'Zásah')+' · '+clean(event.city_text).slice(0,100);
+  const paragraphs=body.querySelectorAll('p').map(p=>norm(p.text));
+  const located=paragraphs.some(p=>/\b(?:podarilo(?: se hasicum)? pozar lokalizovat|pozar (?:se podarilo lokalizovat|byl lokalizovan)|podarilo se (?:hasicum )?lokalizovat pozar)\b/.test(p));
+  const roof=paragraphs.some(p=>/\b(?:doslo (?:take )?k propadu strechy|strecha (?:se propadla|zritila se))\b/.test(p));
+  const extinguished=paragraphs.some(p=>/\b(?:pozar byl zcela zlikvidovan|hasici pozar zcela uhasili|velitel zasahu ohlasil likvidaci pozaru)\b/.test(p));
+  const text=['HZS zveřejnil zprávu o tomto zásahu.',
+    roof?'Podle HZS se propadla střecha objektu.':'',
+    located?'HZS potvrdil lokalizaci požáru. Neznamená to ukončení zásahu.':'',
+    extinguished?'HZS oznámil likvidaci požáru.':''].filter(Boolean).join(' ');
+  return {title,text,url:officialUrl(url),label:'HZS Středočeského kraje',headline:clean(heading.text).slice(0,220)};
+}
+
+async function download(url,fetcher) {
+  const result=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/html','User-Agent':'FireWatchCZ editorial pilot (+https://firewatchcz.cz/)'}});
+  if(!result.ok || !result.body || !result.headers.get('content-type')?.includes('text/html')) throw new Error('editorial_source_unavailable');
+  const decoder=new TextDecoder();let size=0,html='';
+  for await(const part of result.body){
+    size+=part.byteLength;
+    if(size>2400000) throw new Error('editorial_source_too_large');
+    html+=decoder.decode(part,{stream:true});
+  }
+  return html+decoder.decode();
+}
+
+export async function ensureEditorialSchema(db){
+  await db.query(`CREATE TABLE IF NOT EXISTS dispatch_editorial (
+    event_id text PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    checked_at timestamptz,
+    draft jsonb,
+    revision text,
+    approved_revision text,
+    published jsonb NOT NULL DEFAULT '[]'::jsonb,
+    published_at timestamptz
+  )`);
+}
+export function makeDispatchEditorial(db,{fetcher=fetch}={}){
+  const inflight=new Map();
+  let cached=null,expires=0,cycleRunning=false;
+  async function getListing(){
+    if(!cached || Date.now()>expires){
+      expires=Date.now()+5*60000;
+      cached=download(listing,fetcher).catch(e=>{cached=null;throw e;});
+    }
+    return cached;
+  }
+  async function research(id){
+    if(inflight.has(id))return inflight.get(id);
+    if(inflight.size>=2)return null;
+    const job=(async()=>{
+      const rows=(await db.query('SELECT '+fields+' FROM events WHERE '+eligible+' AND id=$1',[id])).rows;
+      const event=rows[0];if(!event)return null;
+      const html=await getListing();
+      const matches=[];
+      for(const url of collectEditorialLinks(html,event)){
+        const draft=draftFromArticle(event,url,await download(url,fetcher));
+        if(draft)matches.push(draft);
+      }
+      const competing=matches.length ? (await db.query(`SELECT 1 FROM events WHERE ${eligible}
+        AND id<>$1 AND city_text=$2 AND event_type=$3
+        AND first_seen_at BETWEEN $4::timestamptz-INTERVAL '3 days' AND $4::timestamptz+INTERVAL '3 days'
+        AND (${eventDate} AT TIME ZONE 'Europe/Prague')::date=$5::date LIMIT 1`,
+        [id,event.city_text,event.event_type,event.occurred_at,dayOf(event.occurred_at)])).rows.length>0 : false;
+      const draft=matches.length===1 && !competing ? matches[0] : null;
+      const revision=draft?createHash('sha256').update(JSON.stringify(draft)).digest('hex'):null;
+      // Preserve approved content and never let a temporarily empty listing erase a reviewable draft.
+      await db.query(`INSERT INTO dispatch_editorial(event_id,checked_at,draft,revision) VALUES($1,NOW(),$2::jsonb,$3)
+        ON CONFLICT(event_id) DO UPDATE SET checked_at=NOW(),
+        draft=CASE WHEN $4::boolean THEN NULL ELSE COALESCE(EXCLUDED.draft,dispatch_editorial.draft) END,
+        revision=CASE WHEN $4::boolean THEN NULL ELSE COALESCE(EXCLUDED.revision,dispatch_editorial.revision) END`,
+        [id,draft&&JSON.stringify(draft),revision,matches.length>1||competing]);
+      return {found:!!draft,ambiguous:matches.length>1||competing};
+    })().finally(()=>inflight.delete(id));
+    inflight.set(id,job);
+    return job;
+  }
+  async function run(){
+    if(cycleRunning)return;
+    cycleRunning=true;
+    try{
+      const {rows}=await db.query(`SELECT e.id FROM events e LEFT JOIN dispatch_editorial ed ON e.id=ed.event_id
+       WHERE ${eligible} AND e.verified_alarm_level IN (2,3,4)
+        AND e.first_seen_at>NOW()-INTERVAL '7 days'
+        AND (ed.checked_at IS NULL OR ed.checked_at<NOW()-INTERVAL '20 minutes')
+       ORDER BY ed.checked_at NULLS FIRST,e.first_seen_at DESC LIMIT 4`);
+      let checked=0,drafts=0,ambiguous=0,source_errors=0;
+      for(const {id} of rows){
+        try{const result=await research(id);if(result){checked++;drafts+=Number(result.found);ambiguous+=Number(result.ambiguous);}}
+        catch{source_errors++;}
+      }
+      return {checked,drafts,ambiguous,source_errors};
+    }finally{cycleRunning=false;}
+  }
+  async function listAdmin(term=''){
+    const {rows}=await db.query(`SELECT ${fields},ed.checked_at,ed.draft,ed.revision,ed.approved_revision,
+      COALESCE(ed.published,'[]'::jsonb) AS published
+      FROM events LEFT JOIN dispatch_editorial ed ON events.id=ed.event_id WHERE ${eligible}
+       AND (($1='' AND (verified_alarm_level IN (2,3,4) AND first_seen_at>NOW()-INTERVAL '14 days' OR ed.event_id IS NOT NULL))
+        OR ($1<>'' AND (strpos(lower(COALESCE(city_text,'')),lower($1))>0 OR events.id=$1)))
+      ORDER BY first_seen_at DESC LIMIT 40`,[term]);
+    return rows;
+  }
+  async function listPublic(id=null){
+    const {rows}=await db.query(`SELECT event_id,city_text,verified_alarm_level,published,published_at
+      FROM dispatch_editorial JOIN events ON events.id=event_id
+      WHERE published_at IS NOT NULL AND ($1::text IS NULL OR event_id=$1)
+      ORDER BY published_at DESC LIMIT 50`,[id]);
+    return rows;
+  }
+  async function publish(id,{title,text,url,reviewed,revision=null}={}){
+    title=clean(title);text=typeof text==='string'?text.trim():'';
+    url=linkForPublication(url);
+    if(reviewed!==true||title.length<5||title.length>120||text.length<10||text.length>1400||!url
+      || (revision!==null && (typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision))))return null;
+    return (await db.query(`INSERT INTO dispatch_editorial(event_id,published,published_at,approved_revision)
+      SELECT id,jsonb_build_array(jsonb_build_object('title',$2::text,'text',$3::text,'url',$4::text,'at',NOW())),NOW(),$5::text
+      FROM events WHERE ${eligible} AND id=$1 AND ($5::text IS NULL OR EXISTS(
+        SELECT 1 FROM dispatch_editorial WHERE event_id=$1 AND revision=$5))
+      ON CONFLICT(event_id) DO UPDATE SET published=dispatch_editorial.published||EXCLUDED.published,
+        published_at=NOW(),approved_revision=COALESCE(EXCLUDED.approved_revision,dispatch_editorial.approved_revision)
+      WHERE jsonb_array_length(dispatch_editorial.published)<40
+        AND ($5::text IS NULL OR (dispatch_editorial.revision=$5 AND dispatch_editorial.approved_revision IS DISTINCT FROM $5))
+        AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(dispatch_editorial.published) AS item
+          WHERE item->>'title'=$2 AND item->>'text'=$3 AND item->>'url'=$4)
+      RETURNING event_id`,[id,title,text,url,revision])).rows[0]??null;
+  }
+  async function withdraw(id){
+    return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL
+      WHERE event_id=$1 AND published_at IS NOT NULL RETURNING event_id`,[id])).rows[0]??null;
+  }
+  return {research, run, listAdmin,listPublic,publish,withdraw};
+}
