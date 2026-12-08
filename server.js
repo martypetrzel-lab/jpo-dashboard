@@ -54,6 +54,7 @@ import {
   getPublicDataStatus,
   countEventsFiltered,
   getStatsFiltered,
+  getFilteredEventSummary,
   updateEventCoords,
   clearEventCoords,
   getEventFirstSeen,
@@ -1290,8 +1291,9 @@ function buildHeatmap(items, start, end) {
 function buildStatsProPayload({ preset, currentRows, previousRows, range }) {
   const currentTotal = currentRows.length;
   const previousTotal = previousRows.length;
-  const diff = currentTotal - previousTotal;
-  const diffPercent = previousTotal > 0 ? Math.round((diff / previousTotal) * 1000) / 10 : (currentTotal > 0 ? 100 : 0);
+  const comparable = preset === "lastMonth" && currentTotal > 0 && previousTotal > 0;
+  const diff = comparable ? currentTotal - previousTotal : null;
+  const diffPercent = comparable ? Math.round((diff / previousTotal) * 1000) / 10 : null;
 
   const currentTypes = countBy(currentRows, typeNameForStats);
   const previousTypes = countBy(previousRows, typeNameForStats);
@@ -1326,8 +1328,10 @@ function buildStatsProPayload({ preset, currentRows, previousRows, range }) {
       total: previousTotal
     },
     comparison: {
-      diff,
-      diffPercent
+      comparable,diff,diffPercent,
+      note: comparable ? "Porovnání zaznamenaných událostí; pokrytí zdrojů a počet dní v měsících se mohou lišit."
+        : preset === "lastMonth" ? "Pro oba měsíce nejsou dostupné záznamy pro srovnání."
+        : "Probíhající období není srovnatelné s celým předchozím obdobím."
     },
     typeTrend: compareCounts(currentTypes, previousTypes, 12),
     cityGrowth: compareCounts(currentCities, previousCities, 15),
@@ -3822,8 +3826,9 @@ app.get('/api/events', async (req,res) => {
 app.get('/api/stats',async(req,res)=>{
   try {
     const filters=parseFilters(req),statsFilters={...filters};
-    const stats=await getStatsFiltered(statsFilters);
-    res.json({ok:true,filters:statsFilters,...stats,openCount:stats?.openVsClosed?.open??0,closedCount:stats?.openVsClosed?.closed??0});
+    const [stats,summary]=await Promise.all([getStatsFiltered(statsFilters),getFilteredEventSummary({...statsFilters,month:""})]);
+    if(summary.most_common_category) summary.most_common_category.label=typeLabel(summary.most_common_category.type);
+    res.json({ok:true,filters:statsFilters,...stats,summary,openCount:stats?.openVsClosed?.open??0,closedCount:stats?.openVsClosed?.closed??0});
   }catch(e){if(e.status!==400)console.error('[stats]',e.code||'database_error');res.status(e.status===400?400:500).json({ok:false,error:e.status===400?'bad_filters':'stats_failed'});}
 });
 

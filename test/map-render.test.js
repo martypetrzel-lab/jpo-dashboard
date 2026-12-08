@@ -8,7 +8,7 @@ const render=source.slice(source.indexOf('let latestSourceStatus'),source.indexO
 function setup(){
  const layer={markers:[],eachLayer(fn){this.markers.forEach(fn);},clearLayers(){this.markers=[];}};
  const summary={textContent:''};
- const context={markersLayer:layer,mapEventPoints:[],FireWatchData,document:{getElementById:id=>id==='mapDataSummary'?summary:null},
+ const context={mapActive:true,markersLayer:layer,mapEventPoints:[],FireWatchData,document:{getElementById:id=>id==='mapDataSummary'?summary:null},
    getFiltersFromUi:()=>({source:'all'}), map:{fitBounds(){},setView(){}}, mapCoverageById:new Map(), sourceLabel:()=>"",L:{divIcon:options=>options,marker:(point,options)=>({point,options,opened:false,popup:{scrollTop:0},bindPopup(html){this.html=html;return this;},addTo(group){group.markers.push(this);return this;},isPopupOpen(){return this.opened;},getLatLng(){return {lat:point[0],lng:point[1]};},getPopup(){return {getElement:()=>({querySelector:()=>this.popup})};},openPopup(){this.opened=true;return this;}})},makeEventIcon:()=>({}),escapeHtml:value=>String(value ?? ''),statusLabelForEvent:ev=>ev.is_closed?'ukončená':'aktivní',formatDate:value=>String(value || ''),formatDuration:value=>String(value ?? '—'),liveDurationForEvent:()=>42,fitEventMap:()=>{}};
  vm.createContext(context);vm.runInContext(render,context);return {context,layer,summary};
 }
