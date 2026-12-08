@@ -56,16 +56,26 @@ test('map list uses the same displayed current alarm; invalid or missing editor 
  assert.match(context.alarmLevelBadge({...osov,editorial_alarm:{level:1,label:'<test>'}}),/&lt;test&gt;/);
 });
 
-test('all event cards and rows display either the recorded alarm or an explicit neutral missing value',()=>{
+test('unknown alarm displays I. as an explicit display default on desktop, mobile, map and detail, without changing peak',()=>{
  const {context,nodes}=harness();
  const missing={...osov,alarm_level:0,alarm_level_text:null,editorial_alarm:null,is_major_event:false};
  context.renderTable([missing]);
- for(const html of [nodes.eventsTbody.children[0].innerHTML,nodes.eventsMobileList.innerHTML]){
-  assert.match(html,/Stupeň neuveden/);
-  assert.doesNotMatch(html,/alarm-low|I\. stupeň/);
+ context.renderMapIncidents([missing]);
+ for(const html of [nodes.eventsTbody.children[0].innerHTML,nodes.eventsMobileList.innerHTML,nodes.mapIncidentsList.innerHTML]){
+  assert.match(html,/alarm-low[^>]*>I\. stupeň \(výchozí\)/);
+  assert.match(html,/zdroj stupeň poplachu neuvádí/);
  }
- assert.match(context.alarmLevelBadge({...missing,alarm_level:1}),/I\. stupeň/);
- assert.match(context.alarmLevelBadge({...missing,alarm_level:4}),/Zvláštní stupeň/);
- assert.match(context.alarmLevelBadge({...missing,alarm_level:9}),/Stupeň neuveden/);
+ assert.equal(context.missingAlarmDisplayText(missing),'I. stupeň (výchozí)');
+ assert.match(source,/eventDetailLine\([^\r\n]* : missingAlarmDisplayText\(ev\)\)/);
+ assert.equal(context.alarmLevelBadge(missing,'peak'),'');
+ assert.equal(context.alarmNumber(missing),0);
+ assert.equal(missing.alarm_level,0);
+ for(const [level,label] of [[1,'I. stupeň'],[2,'II. stupeň'],[3,'III. stupeň'],[4,'Zvláštní stupeň']]){
+  const confirmed=context.alarmLevelBadge({...missing,alarm_level:level});
+  assert.ok(confirmed.includes(label));
+  assert.doesNotMatch(confirmed,/výchozí/);
+ }
+ assert.match(context.alarmLevelBadge({...missing,editorial_alarm:{level:2}}),/II\. stupeň/);
+ assert.match(context.alarmLevelBadge({...missing,alarm_level:9}),/I\. stupeň \(výchozí\)/);
  assert.match(context.alarmLevelBadge({...missing,is_jpo_event:false}),/Nevztahuje se/);
 });
