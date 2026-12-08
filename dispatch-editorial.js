@@ -320,12 +320,24 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
       RETURNING ed.event_id`,[id,result.revision,JSON.stringify(entry),draft.url,level]);
     return rows.length===1;
   }
-  async function latestPublishedAlarm(id){
-    const {rows}=await db.query(`SELECT published FROM dispatch_editorial
-      WHERE event_id=$1 AND published_at IS NOT NULL AND NOT auto_blocked`,[id]);
-    const entry=[...(rows[0]?.published||[])].reverse().find(item=>[1,2,3].includes(item.alarm_level)&&officialUrl(item.url));
-    return entry?{level:entry.alarm_level,label:levelLabels[entry.alarm_level],url:officialUrl(entry.url),published_at:entry.at}:null;
+  const visibleEntries=row=>({...row,published:(row.published||[]).filter(item=>item.hidden!==true)});
+  async function latestPublishedAlarms(ids){
+    if(!ids.length)return new Map();
+    // Removing a news item from the website does not undo an official alarm confirmation.
+    const {rows}=await db.query(`SELECT event_id,(
+      SELECT jsonb_build_object('level',item->'alarm_level','url',item->>'url','at',item->>'at')
+      FROM jsonb_array_elements(published) WITH ORDINALITY AS arr(item,pos)
+      WHERE item->>'alarm_level' IN ('1','2','3') ORDER BY pos DESC LIMIT 1
+      ) AS alarm FROM dispatch_editorial WHERE event_id=ANY($1::text[])`,[ids]);
+    const result=new Map();
+    for(const {event_id,alarm} of rows){
+      const url=officialUrl(alarm?.url);
+      if(url&&[1,2,3].includes(alarm.level))result.set(event_id,{level:alarm.level,label:levelLabels[alarm.level],
+        url,published_at:alarm.at});
+    }
+    return result;
   }
+  async function latestPublishedAlarm(id){return (await latestPublishedAlarms([id])).get(id)||null;}
   async function run({startup=false}={}){
     if(cycleRunning)return;
     cycleRunning=true;
@@ -354,14 +366,14 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
        AND (($1='' AND (verified_alarm_level IN (2,3,4) AND first_seen_at>NOW()-INTERVAL '14 days' OR ed.event_id IS NOT NULL))
         OR ($1<>'' AND (strpos(lower(COALESCE(city_text,'')),lower($1))>0 OR events.id=$1)))
       ORDER BY first_seen_at DESC LIMIT 40`,[term]);
-    return rows;
+    return rows.map(visibleEntries);
   }
   async function listPublic(id=null){
     const {rows}=await db.query(`SELECT event_id,city_text,verified_alarm_level,published,published_at
       FROM dispatch_editorial JOIN events ON events.id=event_id
       WHERE published_at IS NOT NULL AND ($1::text IS NULL OR event_id=$1)
       ORDER BY published_at DESC LIMIT 50`,[id]);
-    return rows;
+    return rows.map(visibleEntries).filter(row=>row.published.length);
   }
   async function publish(id,{title,text,url,media,reviewed,revision=null}={}){
     title=clean(title);text=typeof text==='string'?text.trim():'';
@@ -378,12 +390,34 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
       WHERE jsonb_array_length(dispatch_editorial.published)<40
         AND ($5::text IS NULL OR (dispatch_editorial.revision=$5 AND dispatch_editorial.approved_revision IS DISTINCT FROM $5))
         AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(dispatch_editorial.published) AS item
-          WHERE item->>'title'=$2 AND item->>'text'=$3 AND item->>'url'=$4 AND COALESCE(item->'media','{"mode":"illustration"}'::jsonb)=$6::jsonb)
+          WHERE item->'hidden' IS DISTINCT FROM 'true'::jsonb AND item->>'title'=$2 AND item->>'text'=$3 AND item->>'url'=$4 AND COALESCE(item->'media','{"mode":"illustration"}'::jsonb)=$6::jsonb)
       RETURNING event_id`,[id,title,text,url,revision,JSON.stringify(picture)])).rows[0]??null;
   }
+  async function removeEntry(id,at){
+    if(typeof at!=='string'||at.length>45||!/^[0-9T:.+Z-]+$/.test(at)||!Number.isFinite(Date.parse(at)))return null;
+    // The full timestamp identifies a single entry; reject a stale or ambiguous selection.
+    return (await db.query(`UPDATE dispatch_editorial ed SET published=(
+      SELECT jsonb_agg(CASE WHEN item->>'at'=$2 AND item->'hidden' IS DISTINCT FROM 'true'::jsonb
+        THEN item||'{"hidden":true}'::jsonb ELSE item END ORDER BY pos)
+      FROM jsonb_array_elements(ed.published) WITH ORDINALITY AS arr(item,pos)),
+      published_at=(
+        SELECT MAX((item->>'at')::timestamptz)
+        FROM jsonb_array_elements(ed.published) AS arr(item)
+        WHERE item->>'at'<>$2 AND item->'hidden' IS DISTINCT FROM 'true'::jsonb),
+      auto_blocked=ed.auto_blocked OR NOT EXISTS(
+        SELECT 1 FROM jsonb_array_elements(ed.published) AS arr(item)
+        WHERE item->>'at'<>$2 AND item->'hidden' IS DISTINCT FROM 'true'::jsonb)
+      WHERE event_id=$1 AND published_at IS NOT NULL AND
+        (SELECT COUNT(*) FROM jsonb_array_elements(ed.published) AS arr(item)
+         WHERE item->>'at'=$2 AND item->'hidden' IS DISTINCT FROM 'true'::jsonb)=1
+      RETURNING event_id`,[id,at])).rows[0]??null;
+  }
   async function withdraw(id){
-    return (await db.query(`UPDATE dispatch_editorial SET published='[]'::jsonb,published_at=NULL,approved_revision=NULL,auto_blocked=true
+    return (await db.query(`UPDATE dispatch_editorial ed SET published=(
+      SELECT jsonb_agg(item||'{"hidden":true}'::jsonb ORDER BY pos)
+      FROM jsonb_array_elements(ed.published) WITH ORDINALITY AS arr(item,pos)),
+      published_at=NULL,approved_revision=NULL,auto_blocked=true
       WHERE event_id=$1 AND published_at IS NOT NULL RETURNING event_id`,[id])).rows[0]??null;
   }
-  return {research, run, listAdmin,listPublic,publish,withdraw,latestPublishedAlarm};
+  return {research,run,listAdmin,listPublic,publish,removeEntry,withdraw,latestPublishedAlarm,latestPublishedAlarms};
 }
