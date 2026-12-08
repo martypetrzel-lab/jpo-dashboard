@@ -16,3 +16,9 @@ an attempted POST is not retried automatically: check the official Facebook
 Page before considering any manual follow-up. Railway deployment logs use
 the prefix `[facebook-daily]` and record safe state and published post ID
 only. Remove the variable and redeploy to stop. No credentials in this file.
+
+The detailed format includes the recorded breakdown by type and region and up
+to four examples. Examples use approved type wording and municipality only;
+no free-form title, private address, cause or injury text is published.
+Recently observed earlier open incidents with a verified alarm level are shown
+separately and do not inflate the reported day’s count.
