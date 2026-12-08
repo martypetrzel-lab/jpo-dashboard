@@ -759,9 +759,8 @@
         <h2>Zprávy ze zásahů</h2>
         <div class="hint">Potvrzené informace s odkazy na původní zdroje. Pilot pro Středočeský kraj.</div>
       </div>
-      <div id="dispatchStoriesList" class="reportsList" aria-live="polite"></div>
-      <details class="adminOnly reportAuthorControls" id="dispatchStoryAdmin" style="display:none">
-        <summary>Redakce: dohledávání a publikace</summary>
+      <details class="reportAuthorControls" id="dispatchStoryAdmin" hidden>
+        <summary class="btn">Redakce: dohledávání a publikace</summary>
         <form id="dispatchStorySearch" class="archiveFilters">
           <label>Najít výjezd<input name="q" type="search" maxlength="100" placeholder="Obec nebo ID výjezdu" /></label>
           <button type="submit" class="btn">Vyhledat</button>
@@ -769,6 +768,7 @@
         <p id="dispatchStoryStatus" class="hint" role="status"></p>
         <div id="dispatchStoryQueue" class="reportsList"></div>
       </details>
+      <div id="dispatchStoriesList" class="reportsList" aria-live="polite"></div>
     </section>
 
     <section id="manualEventQuickCard" class="card manualEventQuickCard adminOnly">
@@ -1289,7 +1289,7 @@ Události bez souřadnic</div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-focus-1"></script>
-  <script src="dispatch-stories.js?v=1"></script>
+  <script src="dispatch-stories.js?v=2"></script>
   <script src="app.js?v=dispatch-stories-1"></script>
 
   
