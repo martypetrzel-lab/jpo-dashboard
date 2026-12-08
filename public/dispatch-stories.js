@@ -52,18 +52,50 @@
   const hzsRegion=document.getElementById('hzsNewsRegion');
   const hzsList=document.getElementById('hzsNewsList');
   const hzsStatus=document.getElementById('hzsNewsStatus');
-  let hzsSequence=0,hzsRows=[];
+  const hzsKind=document.getElementById('hzsNewsKind');
+  const hzsKinds=new Map([['fire','Požár'],['road','Dopravní nehoda'],['rescue','Záchrana'],
+    ['hazmat','Únik nebezpečné látky'],['technical','Technická pomoc']]);
+  const newsDay=new Intl.DateTimeFormat('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Prague'});
+  const newsTime=new Intl.DateTimeFormat('cs-CZ',{hour:'numeric',minute:'2-digit',timeZone:'Europe/Prague'});
+  let hzsSequence=0,hzsRows=[],hzsCount=0;
+  function showHzsCount(){
+    hzsStatus.textContent=hzsCount?'Zobrazené zprávy: '+hzsCount:'Pro tento výběr zatím nemáme žádnou zprávu.';
+  }
   function renderHzsNews(){
     if(!hzsList)return;
     hzsList.replaceChildren();
+    hzsCount=0;
+    let group='',grid;
     for(const row of hzsRows){
+      if(hzsKind?.value&&hzsKind.value!==row.kind)continue;
       let url;
       try{url=new URL(row.url);}catch{continue;}
       if(url.origin!=='https://hzscr.gov.cz'||url.username||url.password)continue;
-      const card=el('article',null,'dispatchStoryEntry');
-      card.append(el('h4',row.title),el('p',row.source_label+' · článek zveřejněn '+dates(row.source_published_at),'hint'),
-        el('p',row.summary,'dispatchStoryText'),link(url.href,'Přečíst zprávu na webu HZS ↗',true));
-      if(isAdmin)card.append(document.createTextNode(' '),btn('Skrýt zprávu',async()=>{
+      const published=new Date(row.source_published_at);
+      if(!Number.isFinite(published.getTime()))continue;
+      const day=newsDay.format(published);
+      if(day!==group){
+        group=day;grid=el('div',null,'hzsNewsGrid');
+        hzsList.append(el('h4',day,'hzsNewsDay'),grid);
+      }
+      const card=el('article',null,'hzsNewsCard');
+      if(hzsKinds.has(row.kind))card.dataset.kind=row.kind;
+      const tags=el('div',null,'hzsNewsTags');
+      tags.append(el('span',hzsKinds.get(row.kind)||'Zásah','hzsNewsTag hzsNewsType'),
+        el('span',String(row.source_label??'').replace(/^HZS · /,'')||'Krajský HZS','hzsNewsTag'));
+      const time=el('time','Zveřejněno v '+newsTime.format(published),'hint');time.dateTime=published.toISOString();
+      const [intro,...details]=String(row.summary??'').split('\n').map(v=>v.trim()).filter(Boolean);
+      card.append(tags,el('h5',row.title,'hzsNewsTitle'),time);
+      if(intro)card.append(el('p',intro,'hzsNewsIntro'));
+      if(details.length){
+        const facts=el('div',null,'hzsNewsFacts'),items=el('ul');
+        for(const detail of details)items.append(el('li',detail));
+        facts.append(el('strong','Co HZS uvedl'),items);
+        card.append(facts);
+      }
+      const footer=el('div',null,'hzsNewsFooter');
+      footer.append(link(url.href,'Původní zpráva HZS ↗',true));
+      if(isAdmin)footer.append(btn('Skrýt zprávu',async()=>{
         if(!window.confirm('Skrýt tuto samostatnou zprávu HZS na FireWatch? Výjezdů se změna nedotkne.'))return;
         try{
           await api('/api/admin/hzs-news/'+encodeURIComponent(row.id)+'/hide',{confirmed:true});
@@ -71,7 +103,7 @@
           hzsStatus.textContent='Zpráva byla skryta.';
         }catch{hzsStatus.textContent='Zprávu se nepodařilo skrýt.';}
       }));
-      hzsList.append(card);
+      card.append(footer);grid.append(card);hzsCount++;
     }
   }
   async function loadHzsNews(){
@@ -85,10 +117,11 @@
         const option=el('option',r.label);option.value=r.id;hzsRegion.append(option);
       }
       hzsRows=data.items;renderHzsNews();
-      hzsStatus.textContent=hzsRows.length?'':'Pro tento výběr zatím nemáme ověřenou zprávu.';
+      showHzsCount();
     }catch{if(seq===hzsSequence)hzsStatus.textContent='Zprávy HZS se nepodařilo obnovit.';}
   }
   hzsRegion?.addEventListener('change',()=>{hzsRows=[];renderHzsNews();void loadHzsNews();});
+  hzsKind?.addEventListener('change',()=>{renderHzsNews();showHzsCount();});
   document.getElementById('hzsNewsRefresh')?.addEventListener('click',()=>void loadHzsNews());
 
   async function loadPublic(){

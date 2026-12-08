@@ -20,7 +20,7 @@
 
   <link rel="stylesheet" href="styles.css" />
 
-  <link rel="stylesheet" href="interface.css?v=dispatch-stories-2" />
+  <link rel="stylesheet" href="interface.css?v=hzs-news-cards-1" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="responsive.css?v=admin-sections-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
@@ -794,13 +794,14 @@
       </details>
       <section id="hzsRegionalNews" aria-labelledby="hzsRegionalNewsTitle">
         <h3 id="hzsRegionalNewsTitle">Zpravodajství krajských HZS</h3>
-        <p class="hint">Krátké souhrny z oficiálních článků. Zprávy se zobrazují i bez odpovídajícího výjezdu na FireWatch a nezapočítávají se do statistik.</p>
+        <p class="hint">Co se stalo a co potvrdili hasiči. Zprávy pocházejí z oficiálních webů HZS a jsou oddělené od přehledu výjezdů.</p>
         <div class="archiveFilters">
           <label>Kraj<select id="hzsNewsRegion"><option value="">Všechny kraje</option></select></label>
+          <label>Typ zásahu<select id="hzsNewsKind"><option value="">Všechny typy</option><option value="fire">Požáry</option><option value="road">Dopravní nehody</option><option value="rescue">Záchrana</option><option value="hazmat">Únik nebezpečné látky</option><option value="technical">Technická pomoc</option></select></label>
           <button type="button" class="btn" id="hzsNewsRefresh">Obnovit zprávy HZS</button>
         </div>
         <p id="hzsNewsStatus" class="hint" role="status"></p>
-        <div id="hzsNewsList" class="reportsList"></div>
+        <div id="hzsNewsList" class="hzsNewsFeed"></div>
       </section>
       <h3 id="pairedDispatchHeading">Aktualizace k výjezdům FireWatch</h3>
       <div id="dispatchStoriesList" class="reportsList" aria-live="polite"></div>
@@ -1339,7 +1340,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-area-reference-1"></script>
-  <script src="dispatch-stories.js?v=hzs-regional-news-1"></script>
+  <script src="dispatch-stories.js?v=hzs-news-cards-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
   <script src="live-tab.js?v=1"></script>
   <script src="app.js?v=esp-battery-admin-sections-1"></script>
