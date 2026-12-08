@@ -1,5 +1,9 @@
 /* Shared, DOM-free rules used by the dashboard and tested in Node. */
 (function (scope) {
+  function pardubickyOnScene(event) {
+    return event?.source==='pardubicky' && !event.is_closed && !event.manual_status_override
+      && /^sap\s+na\s+m[ií]st[eě]$/i.test(String(event.source_status || event.status_text || '').trim());
+  }
   function coordinate(value) {
     if (value == null || String(value).trim() === '') return null;
     const number = Number(String(value).replace(',', '.'));
@@ -31,7 +35,7 @@
       return aliases[region]?.includes(label) ?? false;
     });
   }
-  function stateUnconfirmed(event) {return event?.reconciliation_error === 'esp_rss_missing';}
+  function stateUnconfirmed(event) {return event?.reconciliation_error === 'esp_rss_missing' || (event?.source==='pardubicky' && event.normalized_status==='unknown' && !event.manual_status_override);}
   function isActive(event) {return !!event && !event.is_closed && !stateUnconfirmed(event);}
   function sortEvents(items, order = 'active') {
     const time = row => {const t = Date.parse(row.start_time_iso || row.pub_date || '');return Number.isFinite(t) ? t : 0;};
@@ -47,7 +51,14 @@
     const seconds=Math.floor((end-first)/1000);
     return Number.isSafeInteger(seconds)&&seconds>=0?seconds:null;
   }
+  function pardubickySeconds(event,now) {
+    if(event.source_kind!=='esp' || event.esp_first_observed_open!==true || !event.esp_observed_at) return null;
+    if(event.is_closed) return event.esp_duration_seconds==null ? null : Number(event.esp_duration_seconds);
+    const first=Date.parse(event.esp_first_observed_at || '');
+    return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
+  }
   function duration(event, now = Date.now()) {
+    if(event?.source==='pardubicky'){const seconds=pardubickySeconds(event,now);return seconds==null?null:Math.floor(seconds/60);}
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
     if (!event || event.closure_inferred) return null;
     if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
@@ -88,6 +99,11 @@
     const minutes=Math.floor((now-start)/60000);return minutes>0 && minutes<=4320 ? minutes : null;
   }
   function durationInfo(event,now=Date.now()){
+    if(event?.source==='pardubicky') {
+      const seconds=pardubickySeconds(event,now);
+      return {minutes:seconds==null?null:Math.floor(seconds/60),estimate:seconds!=null,
+        tooltip:seconds==null?'Chybí pozorování zásahu v aktivním stavu.':'Odhad od prvního potvrzeného aktivního stavu v detailu HZS. Nejde o oficiální délku zásahu.'};
+    }
     if(stateUnconfirmed(event))return {minutes:null,estimate:false,tooltip:'Zásah už není ve zveřejněném RSS. Ukončení ani délka nejsou potvrzené.'};
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return {minutes:null,estimate:false,tooltip:'Délku zásahu sledujeme pouze pro Středočeský kraj.'};
     if(event?.closure_inferred)return {minutes:null,estimate:false,tooltip:'Pravděpodobně ukončeno: starý záznam bez potvrzené aktivity. Skutečný čas ukončení a délku nelze doložit.'};
@@ -108,6 +124,11 @@
     return {minutes,estimate,tooltip:minutes==null?'Délku nelze určit – zdroj neposkytuje čas zahájení.':event?.esp_observed_at?'Doba od prvního zachycení ESP do detekce ukončení, případně do současnosti. Zpoždění RSS a výpadky mohou měření ovlivnit.':event?.duration_source==='first_seen_to_closed_observed_estimate'?'Orientační doba od prvního zachycení do okamžiku, kdy FireWatch poprvé zaznamenal stav ukončená. Skutečný začátek ani konec zdroj neposkytuje.':estimate?'Orientační doba od prvního zachycení události FireWatch. Skutečný začátek zásahu zdroj neposkytuje.':'Délka ze skutečného nebo ručně ověřeného začátku a konce zásahu.'};
   }
   function durationText(event,now=Date.now()){
+    if(event?.source==='pardubicky'){
+      const sec=pardubickySeconds(event,now);
+      if(sec==null || !Number.isFinite(sec))return '—';
+      return '≈ '+[Math.floor(sec/3600),String(Math.floor(sec/60)%60).padStart(2,'0'),String(sec%60).padStart(2,'0')].join(':');
+    }
     const info=durationInfo(event,now);if(info.minutes==null)return '—';
     if(Number(event?.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
       const seconds=registrationSeconds(event,now);
@@ -143,5 +164,5 @@
     for(const offset of [120,60]){const date=new Date(wall-offset*60000);if(pragueInput(date.toISOString())===normalized)return date.toISOString();}
     return null;
   }
-  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
+  scope.FireWatchData = Object.freeze({coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,pardubickyOnScene,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,pragueInput,pragueIso});
 })(globalThis);

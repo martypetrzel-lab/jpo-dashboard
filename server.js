@@ -2827,7 +2827,8 @@ if (!isClosed) {
         isJpoEvent: prahaSource ? it.isJpoEvent === true : true
       };
 
-      if ((prahaSource || pardubickySource) && prev && prev.content_hash && prev.content_hash === it.contentHash) {
+      if ((prahaSource || pardubickySource) && prev && prev.content_hash && prev.content_hash === it.contentHash &&
+          !(espRegion === 'pardubicky' && detail && (!prev.esp_observed_at || prev.source_kind !== 'esp'))) {
         await touchEventLastSeen(prev.id);
         await markEventSeenInSource(prev.id,{sourceStatus:statusAnalysis.label,normalizedStatus:isClosed?'completed':['source_estimated_unknown','unknown'].includes(statusAnalysis.source)?'unknown':'active'});
         accepted++;
@@ -2841,6 +2842,7 @@ if (!isClosed) {
         reportedAt: it.reportedAt || it.pubDate, subtype: it.subtype, district: it.district,
         cityPart: it.cityPart, street: it.street, respondingUnits: it.respondingUnits,
         statusObserved: !!prev && prev.is_closed === false && ev.isClosed === true,
+        pardubickyEspDetail: espRegion === 'pardubicky' && detail,
         eventRegion: 'Pardubický kraj', assignmentMethod: 'none'
       });
       accepted++;

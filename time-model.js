@@ -28,7 +28,7 @@ function observedMinutes(from,to) {
   return value>0&&value<=MAX_EVENT_DURATION_MINUTES?value:null;
 }
 export function espObservedSeconds(event={},now=Date.now()) {
-  if(event.source && event.source !== 'stredocesky')return null;
+  if(event.source && event.source !== 'stredocesky' && !(event.source==='pardubicky' && event.source_kind==='esp'))return null;
   if (!event.esp_observed_at || event.duration_source==='manual' || event.esp_first_observed_open!==true) return null;
   if (event.is_closed) {
     const seconds=Number(event.esp_duration_seconds);
@@ -38,6 +38,7 @@ export function espObservedSeconds(event={},now=Date.now()) {
   return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
 }
 export function durationForEvent(event={},now=Date.now()) {
+  if(event.source==='pardubicky') { const seconds=espObservedSeconds(event,now);return seconds==null?null:Math.floor(seconds/60); }
   if(event.source && event.source !== 'stredocesky')return null;
   if(event.closure_inferred || event.reconciliation_error==='esp_rss_missing')return null;
   if(Number(event.observation_model_version)===1 && event.duration_source!=='manual' && !event.manual_status_override && event.source_kind!=='manual') {
@@ -79,6 +80,12 @@ function observedDurationSource(event={}) {
   return null;
 }
 export function annotateEventTime(event={},now=Date.now()) {
+  if(event.source==='pardubicky' && event.source_kind==='esp') {
+    const seconds=espObservedSeconds(event,now);
+    return {...event,duration_enabled:true,duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),
+      duration_source:seconds==null?null:'esp_observed_estimate',duration_is_estimate:seconds!=null,
+      start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
+  }
   if(event.source && event.source !== 'stredocesky') return {...event,duration_enabled:false,duration_seconds:null,duration_min:null,esp_duration_seconds:null,duration_source:null,duration_is_estimate:false,start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
   if(event.closure_inferred || event.reconciliation_error==='esp_rss_missing') return {...event,duration_seconds:null,duration_min:null,duration_source:null,duration_is_estimate:false,
     start_time_trusted:hasTrustedStart(event),time_label:'Poslední aktualizace zdroje'};
