@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {app} from '../server.js';
-import {collectEditorialLinks,draftFromArticle,linkForPublication,ensureEditorialSchema,makeDispatchEditorial} from '../dispatch-editorial.js';
+import {collectEditorialLinks,draftFromArticle,linkForPublication,parseStoryMedia,ensureEditorialSchema,makeDispatchEditorial} from '../dispatch-editorial.js';
 
 const url='https://hzscr.gov.cz/stredocesky-kraj/pozar-haly-v-osove-test';
 const city={city_text:'Osov',event_type:'fire',occurred_at:'2026-12-07T23:15:00Z'};
@@ -28,6 +28,22 @@ test('source links must be original public HZS articles or accepted Facebook per
   }
   assert.equal(linkForPublication(url),url);
   assert.ok(linkForPublication('https://www.facebook.com/jsdh.example/posts/pfbidArticle'));
+});
+test('a photo candidate is only an original-source link until rights are confirmed',()=>{
+  const image='https://hzscr.gov.cz/images/stredocesky-kraj/pozar-haly-osov?width=1920';
+  const markup=article().replace('<section','<figure><img src="'+image+'"></figure><section');
+  const draft=draftFromArticle(city,url,markup);
+  assert.equal(draft.media.mode,'link');
+  assert.match(draft.text,/8\. 12\. 2026.*Osov/);
+  const safe=parseStoryMedia(draft.media);
+  assert.deepEqual(safe,{mode:'link',source:url,credit:'HZS Středočeského kraje'});
+  const request={...draft.media,mode:'photo'};
+  assert.equal(parseStoryMedia(request),null);
+  assert.equal(parseStoryMedia({...request,permission:true,source:'https://www.facebook.com/hzs/posts/abc'}),null);
+  assert.equal(parseStoryMedia({...request,permission:true,image:'https://bad.test/images/stredocesky-kraj/pozar-haly-osov'}),null);
+  assert.equal(parseStoryMedia({...request,permission:true,credit:''}),null);
+  assert.deepEqual(parseStoryMedia({...request,permission:true}),{...safe,mode:'photo',image:image.replace('1920','1080')});
+  assert.deepEqual(parseStoryMedia(undefined),{mode:'illustration'});
 });
 test('public endpoint only sees approved revisions; duplicates and non-pilot regions are blocked',async()=>{
   const db=new PGlite(), seen=[];
@@ -55,10 +71,12 @@ test('public endpoint only sees approved revisions; duplicates and non-pilot reg
     assert.equal(await service.publish('central',{...request,reviewed:false}),null);
     assert.equal(await service.publish('central',{...request,revision:'a'.repeat(64)}),null);
     assert.equal(await service.publish('outside',{...request,revision:null}),null);
-    assert.ok(await service.publish('central',request));
+    const media={mode:'link',source:url,credit:'HZS Středočeského kraje',image:'https://bad.test/tracking'};
+    assert.equal(await service.publish('central',{...request,media:{...media,mode:'photo',permission:true}}),null);
+    assert.ok(await service.publish('central',{...request,media}));
     assert.equal(await service.publish('central',request),null);
     let rows=await service.listPublic('central');
-    assert.equal(rows[0].published.length,1);assert.equal(rows[0].draft,undefined);
+    assert.equal(rows[0].published.length,1);assert.equal(rows[0].draft,undefined);assert.equal(rows[0].published[0].media.credit,media.credit);assert.equal(rows[0].published[0].media.image,undefined);
     responseArticle=article(undefined,'Velitel zásahu ohlásil likvidaci požáru.');
     await service.research('central');
     assert.equal((await service.listPublic())[0].published.length,1);
