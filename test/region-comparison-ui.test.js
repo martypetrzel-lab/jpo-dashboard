@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const js=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+test('region comparison renders missing metrics safely and preserves the exact end date in map links',()=>{
+  const keys=['regionCompareMode','regionComparisonKpis','regionComparisonTable','regionComparisonTypes','regionComparisonDisclaimer','regionComparisonPeriod','regionComparisonChartNote','regionComparisonCharts'];
+  const elements=Object.fromEntries(keys.map(k=>[k,{value:'jpo'}]));
+  const source=['praha','plzensky','vysocina'];
+  const context={document:{querySelectorAll:()=>source.map(value=>({value})),getElementById:id=>elements[id]},
+    escapeHtml:x=>String(x).replaceAll('&','&amp;'),formatDate:x=>x,URLSearchParams};
+  vm.createContext(context);
+  const a=js.indexOf('let regionComparisonBarChart'), b=js.indexOf('async function loadRegionComparison',a);
+  vm.runInContext(js.slice(a,b),context);
+  context.renderRegionComparison({
+    period:{start:'2026-12-01',end:'2026-12-03',end_exclusive:'2026-12-04'},
+    regions:[
+      {source:'praha',name:'Praha',coverage:'selected',data_state:'recorded',jpo:{total:0,open:0}},
+      {source:'plzensky',name:'Plzeňský kraj',coverage:'closed',data_state:'available',jpo:{total:2,closed:2,open:null}},
+      {source:'vysocina',name:'Vysočina',coverage:'dispatches',data_state:'awaiting_esp',jpo:{total:null,open:null}},
+    ]});
+  assert.match(elements.regionComparisonTable.innerHTML,/Jen ukončené zásahy/);
+  assert.match(elements.regionComparisonTable.innerHTML,/Jen vybrané veřejné události/);
+  assert.match(elements.regionComparisonTable.innerHTML,/Čeká na první přenos z ESP/);
+  assert.match(elements.regionComparisonTable.innerHTML,/source=plzensky&amp;day=custom&amp;from=2026-12-01&amp;to=2026-12-03/);
+  assert.doesNotMatch(elements.regionComparisonTable.innerHTML,/null|NaN|undefined/);
+  assert.equal(elements.regionComparisonCharts.hidden,true);
+  assert.match(elements.regionComparisonPeriod.textContent,/až 2026-12-03/);
+});

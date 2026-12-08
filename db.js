@@ -1354,6 +1354,22 @@ function buildMonthSql(month, params, iStart) {
   return { clauses, nextI: i };
 }
 
+// Prefer the stored district. Older Central Bohemian ESP rows carry it only
+// in the dedicated “okres …” source line; never infer it from the incident title.
+function addDistrictFilter(filters, clauses, params, i) {
+  const input=String(filters?.district||"").trim();
+  if(!input)return i;
+  const district=input.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+    .replace(/^okres\s+/,"").replace(/[-–—\s]+/g," ").trim();
+  if(!district)return i;
+  const source=`COALESCE(NULLIF(BTRIM(district_text),''),CASE WHEN source='stredocesky'
+    THEN substring(description_raw from '(?i)(?:^|<br[[:space:]]*/?>|[[:cntrl:]])[[:space:]]*okres[[:space:]]+([^<[:cntrl:]]+)') END,'')`;
+  clauses.push(`BTRIM(regexp_replace(regexp_replace(translate(lower(BTRIM(${source})),
+    'áčďéěíňóřšťúůýž','acdeeinorstuuyz'),'(^okres[[:space:]]+)','','i'),'[-–—[:space:]]+',' ','g'))=$${i}`);
+  params.push(district);
+  return i+1;
+}
+
 export async function getEventsFiltered(filters, limit = 400) {
   const types = Array.isArray(filters?.types) ? filters.types : [];
   const city = String(filters?.city || "").trim();
@@ -1378,6 +1394,8 @@ export async function getEventsFiltered(filters, limit = 400) {
     i++;
   }
   if (source !== "all") { where.push(`source = $${i}`); params.push(source); i++; }
+  i=addDistrictFilter(filters,where,params,i);
+
 
   if (status === "open") where.push(confirmedOpenSql);
   if (status === "closed") where.push(`is_closed = TRUE`);
@@ -1464,6 +1482,8 @@ export async function countEventsFiltered(filters = {}) {
     i++;
   }
   if (source !== "all") { where.push(`source = $${i}`); params.push(source); i++; }
+  i=addDistrictFilter(filters,where,params,i);
+
 
   if (status === "open") where.push(confirmedOpenSql);
   if (status === "closed") where.push(`is_closed = TRUE`);
@@ -1510,6 +1530,8 @@ export async function getStatsFiltered(filters) {
     i30++;
   }
   if (source !== "all") { where30.push(`source = $${i30}`); params30.push(source); i30++; }
+  i30=addDistrictFilter(filters,where30,params30,i30);
+
 
   if (status === "open") where30.push(confirmedOpenSql);
   if (status === "closed") where30.push(`is_closed = TRUE`);
@@ -1576,6 +1598,8 @@ export async function getStatsFiltered(filters) {
     iAll++;
   }
   if (source !== "all") { whereAll.push(`source = $${iAll}`); paramsAll.push(source); iAll++; }
+  iAll=addDistrictFilter(filters,whereAll,paramsAll,iAll);
+
   if (status === "open") whereAll.push(confirmedOpenSql);
   if (status === "closed") whereAll.push(`is_closed = TRUE`);
 
@@ -1612,6 +1636,8 @@ export async function getStatsFiltered(filters) {
     cityRankI++;
   }
   if (status === "open") cityRankWhere.push(confirmedOpenSql);
+  cityRankI=addDistrictFilter(filters,cityRankWhere,cityRankParams,cityRankI);
+
   if (status === "closed") cityRankWhere.push(`is_closed = TRUE`);
   cityRankWhere.push(`is_jpo_event IS DISTINCT FROM FALSE`);
 
@@ -1687,6 +1713,8 @@ export async function getStatsFiltered(filters) {
       iL++;
     }
     if (source !== "all") { whereLongest.push(`source = $${iL}`); paramsLongest.push(source); iL++; }
+    iL=addDistrictFilter(filters,whereLongest,paramsLongest,iL);
+
     whereLongest.push(`is_jpo_event IS DISTINCT FROM FALSE`);
 
     whereLongest.push(`(COALESCE(duration_is_estimate,FALSE)=FALSE AND duration_source IN ('rss_start_and_end','manual_start_rss_end','trusted_start_rss_end','rss_end_time','esp_duration','explicit','manual') AND (source_kind IS DISTINCT FROM 'rss' OR duration_source IN ('esp_duration','explicit','manual') OR start_time_source IN ('manual','rss_description','explicit','esp') OR status_source='manual'))`);
@@ -1748,6 +1776,8 @@ export async function getStatsFiltered(filters) {
       iL++;
     }
     if (source !== "all") { whereLongest.push(`source = $${iL}`); paramsLongest.push(source); iL++; }
+    iL=addDistrictFilter(filters,whereLongest,paramsLongest,iL);
+
     whereLongest.push(`is_jpo_event IS DISTINCT FROM FALSE`);
     if (status === "open") whereLongest.push(confirmedOpenSql);
     if (status === "closed") whereLongest.push(`is_closed = TRUE`);

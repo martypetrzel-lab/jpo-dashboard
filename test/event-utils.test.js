@@ -38,3 +38,11 @@ test("regional events with a missing snapshot or unknown source state are not op
   assert.equal(data.isActive({source:"vysocina",reconciliation_error:"regional_snapshot_missing",is_closed:false}),false);
   assert.equal(data.isActive({source:"vysocina",reconciliation_error:"regional_snapshot_missing",is_closed:false,manual_status_override:"active"}),true);
 });
+
+test("district preferences normalize text but do not infer coordinates or include search syntax",()=>{
+  assert.equal(data.cleanDistrict("  okres  Praha-východ  "),"Praha-východ");
+  assert.equal(data.districtKey("PRAHA – VÝCHOD"),data.districtKey("Praha-východ"));
+  assert.equal(data.cleanDistrict("Praha&source=all"),"");
+  assert.equal(data.cleanDistrict("x".repeat(81)),"");
+  assert.equal(data.cleanDistrict(null),"");
+});

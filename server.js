@@ -52,7 +52,6 @@ import {
   upsertEvent,
   getEventsFiltered,
   getPublicDataStatus,
-  getPublicSourceStatus,
   countEventsFiltered,
   getStatsFiltered,
   updateEventCoords,
@@ -522,6 +521,7 @@ function parseFilters(req) {
   const typeQ = String(req.query.type || "").trim();
   const types = typeQ ? typeQ.split(",").map(s => s.trim()).filter(Boolean) : [];
   const city = String(req.query.city || "").trim();
+  const district = String(req.query.district || "").trim();
   const status = String(req.query.status || "all").trim();
   const day = String(req.query.day || "all").trim();
   const from = String(req.query.from || "").trim();
@@ -535,8 +535,8 @@ function parseFilters(req) {
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   };
   const customInvalid = day === 'custom' && (!from || !to || from > to || (Date.parse(to)-Date.parse(from)) > 366*86400000);
-  if(types.length>10||types.some(value=>value.length>64)||city.length>120||!['all','open','closed'].includes(status)||!['all','today','yesterday','last7','last30','custom'].includes(day)||!validDate(from)||!validDate(to)||customInvalid||(source!=='all' && !Object.hasOwn(mapRegionDefinitions,source))|| (month && (!/^\d{4}-\d{2}$/.test(month)||Number(month.slice(5))<1||Number(month.slice(5))>12))) {const error=new Error('bad_filters');error.status=400;throw error;}
-  return { types, city, status, day, from, to, month, source };
+  if(types.length>10||types.some(value=>value.length>64)||city.length>120||district.length>100||!['all','open','closed'].includes(status)||!['all','today','yesterday','last7','last30','custom'].includes(day)||!validDate(from)||!validDate(to)||customInvalid||(source!=='all' && !Object.hasOwn(mapRegionDefinitions,source))|| (month && (!/^\d{4}-\d{2}$/.test(month)||Number(month.slice(5))<1||Number(month.slice(5))>12))) {const error=new Error('bad_filters');error.status=400;throw error;}
+  return { types, city, district, status, day, from, to, month, source };
 }
 
 function exportFiltersLabel(filters) {
@@ -558,7 +558,7 @@ function exportFiltersLabel(filters) {
     ? filters.types.map(t => typeLabel(t)).join(", ")
     : "vše";
 
-  const cityLabel = filters.city || "vše";
+  const cityLabel = [filters.city, filters.district ? `okres ${filters.district}` : ""].filter(Boolean).join(" · ") || "vše";
 
   const sourceLabel = (Object.hasOwn(mapRegionDefinitions,filters.source) ? mapRegionDefinitions[filters.source].label : 'vše');
   return `Den: ${dayLabel} | Typ: ${typeLabelText} | Město: ${cityLabel} | Stav: ${statusLabel} | Zdroj: ${sourceLabel}`;
@@ -993,7 +993,8 @@ function drawProfessionalReportPdf(doc, row) {
   table(data.important_events,[{label:"Datum",x:0,w:66,value:r=>formatReportDateCs(r.date)},{label:"Stav",x:72,w:58,value:r=>r.is_closed?"ukončená":"probíhá"},{label:"Typ",x:136,w:92,value:"type"},{label:"Lokalita",x:234,w:88,value:"city"},{label:"Událost",x:328,w:width-328,value:"title"}],{maxRows:20});
 
   const regional=data.region_comparison;
-  if(regional?.regions?.length){ensure(215);heading("Porovnání krajů");empty(regional.disclaimer);table(regional.regions,[{label:"Kraj",x:0,w:145,value:"name"},{label:"Události",x:151,w:55,value:r=>r.all.total,align:"right"},{label:"HZS/JPO",x:212,w:55,value:r=>r.jpo.total,align:"right"},{label:"Aktivní",x:273,w:52,value:r=>r.all.open,align:"right"},{label:"Ověřená GPS",x:331,w:72,value:r=>`${r.all.verified_gps_percent} %`,align:"right"},{label:"Stanice",x:409,w:width-409,value:r=>r.station_data_available?"data dostupná":"Databáze stanic pro tento kraj není v systému zatím dostupná."}],{maxRows:3});}
+  const regionalRows=regional?.regions?.filter(row=>row.all.total!=null)||[];
+  if(regionalRows.length){ensure(160);heading("Porovnání krajů");empty(regional.disclaimer);table(regionalRows,[{label:"Kraj",x:0,w:145,value:"name"},{label:"Události",x:151,w:55,value:r=>r.all.total??"–",align:"right"},{label:"HZS/JPO",x:212,w:55,value:r=>r.jpo.total??"–",align:"right"},{label:"Aktivní",x:273,w:52,value:r=>r.all.open??"–",align:"right"},{label:"Ověřená GPS",x:331,w:72,value:r=>r.all.verified_gps_percent==null?"–":`${r.all.verified_gps_percent} %`,align:"right"},{label:"Stanice",x:409,w:width-409,value:r=>r.station_data_available?"data dostupná":"Databáze stanic pro tento kraj není v systému zatím dostupná."}],{maxRows:14});}
 
   ensure(50);doc.roundedRect(left,y,width,38,5).strokeColor(colors.orange).lineWidth(.8).stroke();doc.fontSize(8).fillColor(colors.navy).text("NEOFICIÁLNÍ ANALYTICKÝ VÝSTUP · VYGENEROVÁNO SYSTÉMEM FIREWATCH CZ",left+10,y+9,{width:width-20,align:"center"});doc.fontSize(7).fillColor(colors.muted).text("Výstup slouží pouze k informativním a analytickým účelům.",left+10,y+23,{width:width-20,align:"center"});
 
@@ -1008,14 +1009,20 @@ function drawProfessionalReportPdf(doc, row) {
   }
 }
 
-const REGION_COMPARISON = Object.freeze([
-  { source: "stredocesky", name: "Středočeský kraj" },
-  { source: "praha", name: "Hlavní město Praha" },
-  { source: "pardubicky", name: "Pardubický kraj" }
-]);
+const REGION_COMPARISON = Object.freeze(Object.entries(mapRegionDefinitions)
+  .map(([source,item])=>({
+    source, name:source==='praha'?'Hlavní město Praha':item.label,
+    coverage:item.coverage==='dispatch'?'dispatches':item.coverage,
+    coverage_note:item.coverage==='selected'
+      ?'Vybrané události městského portálu, nikoli úplný seznam výjezdů HZS.'
+      :item.coverage==='closed'
+      ?'Zdroj zveřejňuje jen ukončené zásahy. Aktivní stav z něj nelze zjistit.'
+      :'Zveřejněné zásahy HZS/JPO v dostupném rozsahu zdroje.',
+    log:item.log
+  })).sort((a,b)=>a.name.localeCompare(b.name,'cs')));
 
 function comparisonEventTime(row) {
-  return row.source_updated_at || row.pub_date || row.start_time_iso || row.first_seen_at || row.created_at;
+  return row.pub_date || row.start_time_iso || row.created_at || row.reported_at || row.first_seen_at;
 }
 
 function aggregateRegionRows(rows, source, periodDays) {
@@ -1024,7 +1031,9 @@ function aggregateRegionRows(rows, source, periodDays) {
   let open = 0, closed = 0, unknown = 0, verifiedGps = 0, jpo = 0;
   for (const row of selected) {
     if (row.is_jpo_event !== false) jpo++;
-    if (["unknown", "source_estimated_unknown", null, undefined, ""].includes(row.status_source)) unknown++;
+    if (row.normalized_status === "unknown" || row.closure_inferred || row.reconciliation_error ||
+        ["unknown", "source_estimated_unknown"].includes(row.status_source) ||
+        (!row.normalized_status && !row.status_source)) unknown++;
     else if (row.is_closed) closed++;
     else open++;
     if (annotateEventGeo(row).geo_reliable) verifiedGps++;
@@ -1056,29 +1065,79 @@ function aggregateRegionRows(rows, source, periodDays) {
   };
 }
 
-function buildRegionComparison(currentRows, previousRows, { start, end, sourceStatus = {} } = {}) {
+const dayMs=86_400_000;
+function regionalIso(value) {
+  if (!value) return null;
+  const date=new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function applyRegionalCoverage(summary, observed, coverage, fullPeriod) {
+  const unknownFields=['total','jpo','other','open','closed','unknown','verified_gps','missing_gps'];
+  if (!observed) unknownFields.forEach(key=>{summary[key]=null;});
+  if (!summary.total) summary.verified_gps_percent=null;
+  if (!fullPeriod) summary.avg_per_day=null;
+  if (coverage==='closed') summary.open=null;
+  return summary;
+}
+
+function buildRegionComparison(currentRows, previousRows, { start, end, sourceStatus = {}, now = new Date() } = {}) {
   const endExclusive = new Date(end);
-  const periodMs = Math.max(86400000, endExclusive.getTime() - new Date(start).getTime());
-  const periodDays = Math.max(1, Math.round(periodMs / 86400000));
-  const endInclusive = new Date(endExclusive.getTime() - 86400000).toISOString().slice(0, 10);
-  const regions = REGION_COMPARISON.map(region => {
-    const all = aggregateRegionRows(currentRows, region.source, periodDays);
-    const previousAll = aggregateRegionRows(previousRows, region.source, periodDays);
-    const currentJpoRows = currentRows.filter(row => row.source === region.source && row.is_jpo_event !== false);
-    const previousJpoRows = previousRows.filter(row => row.source === region.source && row.is_jpo_event !== false);
-    const jpo = aggregateRegionRows(currentJpoRows, region.source, periodDays);
-    const previousJpo = aggregateRegionRows(previousJpoRows, region.source, periodDays);
-    const change = (value, previous) => previous ? Math.round(((value-previous)/previous)*1000)/10 : (value ? null : 0);
-    all.change_percent = change(all.total, previousAll.total);
-    jpo.change_percent = change(jpo.total, previousJpo.total);
-    return { ...region, all, jpo, last_successful_import: sourceStatus[region.source] || null, station_data_available: region.source === "stredocesky" };
+  const endInclusive = new Date(endExclusive.getTime()-dayMs).toISOString().slice(0,10);
+  const periodDays = Math.max(1,Math.round((endExclusive.getTime()-new Date(start).getTime())/dayMs));
+  const today=pragueDateKey(new Date(now));
+  const regions=REGION_COMPARISON.map(({log,...region})=>{
+    const incoming=sourceStatus[region.source];
+    const meta=typeof incoming==='object'&&incoming!==null&&!(incoming instanceof Date) ? incoming : {last:incoming};
+    const last=regionalIso(meta.last),first=regionalIso(meta.first);
+    const all=aggregateRegionRows(currentRows,region.source,periodDays);
+    const jpo=aggregateRegionRows(currentRows.filter(row=>row.is_jpo_event!==false),region.source,periodDays);
+    const previousAll=aggregateRegionRows(previousRows,region.source,periodDays);
+    const previousJpo=aggregateRegionRows(previousRows.filter(row=>row.is_jpo_event!==false),region.source,periodDays);
+    const daysWithImport=Number(meta.currentDays)||0, previousDaysWithImport=Number(meta.previousDays)||0;
+    const hasPeriodData=all.total>0||daysWithImport>=periodDays;
+    const currentPeriodSampled=daysWithImport>=periodDays&&endInclusive<today;
+    const comparisonAvailable=currentPeriodSampled&&previousDaysWithImport>=periodDays&&previousAll.total>0;
+    const change=(value,previous)=>comparisonAvailable&&previous>0?Math.round(((value-previous)/previous)*1000)/10:null;
+    all.change_percent=change(all.total,previousAll.total);
+    jpo.change_percent=change(jpo.total,previousJpo.total);
+    return {...region,
+      all:applyRegionalCoverage(all,hasPeriodData,region.coverage,currentPeriodSampled),
+      jpo:applyRegionalCoverage(jpo,hasPeriodData,region.coverage,currentPeriodSampled),
+      station_data_available:region.source==='stredocesky',
+      last_successful_import:last,first_successful_import:first,
+      source_freshness:!last?'unknown':(+new Date(now)-Date.parse(last)>30*60_000?'stale':'fresh'),
+      data_state:daysWithImport>=periodDays?'available':all.total>0?'recorded':!last?'awaiting_esp':'no_period_data',
+      has_period_data:hasPeriodData,comparison_available:comparisonAvailable,
+      days_with_import:daysWithImport,previous_days_with_import:previousDaysWithImport
+    };
   });
   return {
-    period: { start, end: endInclusive, end_exclusive: end, days: periodDays }, regions,
-    disclaimer: "Jednotlivé kraje používají rozdílné zdroje a rozsah zveřejňovaných údajů. Hodnoty proto představují evidované události ve FireWatch CZ, nikoliv úplnou oficiální statistiku HZS ČR."
+    period:{start,end:endInclusive,end_exclusive:end,days:periodDays},regions,
+    disclaimer:'Srovnáváme záznamy ve FireWatch CZ, nikoliv skutečný počet výjezdů nebo vytížení krajů. Zdroje mají různé pokrytí; nula znamená jen, že ve zvoleném období nemáme zaznamenanou událost, pomlčka znamená chybějící údaje. Změnu počítáme jen v rámci téhož zdroje, pokud proběhl import každý den obou ukončených období. Ani to nezaručuje úplnost.'
   };
 }
 
+async function getComparisonSourceStatus(previousStart,start,endExclusive) {
+  const logs=[...new Set(REGION_COMPARISON.flatMap(item=>item.log))];
+  const result=await pool.query(`
+    SELECT source,
+      MIN(created_at) AS first,MAX(created_at) AS last,
+      ARRAY_AGG(DISTINCT ((created_at AT TIME ZONE 'Europe/Prague')::date)::text)
+        FILTER (WHERE (created_at AT TIME ZONE 'Europe/Prague')::date >= $2::date
+                  AND (created_at AT TIME ZONE 'Europe/Prague')::date < $3::date) AS days
+    FROM ingest_log
+    WHERE source=ANY($1::text[]) AND (error_text IS NULL OR error_text='')
+    GROUP BY source`,[logs,previousStart,endExclusive]);
+  const byLog=new Map(result.rows.map(row=>[row.source,row]));
+  return Object.fromEntries(REGION_COMPARISON.map(({source,log})=>{
+    const matches=log.map(key=>byLog.get(key)).filter(Boolean);
+    const first=matches.map(item=>regionalIso(item.first)).filter(Boolean).sort().at(0);
+    const last=matches.map(item=>regionalIso(item.last)).filter(Boolean).sort().at(-1);
+    const days=new Set(matches.flatMap(item=>item.days||[]));
+    return [source,{first,last,currentDays:[...days].filter(day=>day>=start).length,previousDays:[...days].filter(day=>day<start).length}];
+  }));
+}
 
 // ======================
 // FireWatchCZ Web v1.5 – Statistiky PRO
@@ -3975,10 +4034,10 @@ app.get("/api/weather/regions/:zoneId", safeRoute(async (req, res) => {
 
 app.get("/api/analytics/regions", safeRoute(async (req, res) => {
   const end = String(req.query.end || todayPragueISO());
-  const start = String(req.query.start || new Date(`${end}T00:00:00Z`).toISOString().slice(0,10));
+  const start = String(req.query.start || end);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return res.status(400).json({ok:false,error:"invalid_period"});
   const startDate = new Date(`${start}T00:00:00Z`), endInclusive = new Date(`${end}T00:00:00Z`);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endInclusive.getTime()) || startDate > endInclusive) return res.status(400).json({ok:false,error:"invalid_period"});
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endInclusive.getTime()) || startDate.toISOString().slice(0,10)!==start || endInclusive.toISOString().slice(0,10)!==end || startDate > endInclusive) return res.status(400).json({ok:false,error:"invalid_period"});
   const endExclusive = new Date(endInclusive.getTime()+86400000);
   const span = endExclusive.getTime()-startDate.getTime();
   if (span > 366*86400000) return res.status(400).json({ok:false,error:"period_too_large"});
@@ -3986,7 +4045,7 @@ app.get("/api/analytics/regions", safeRoute(async (req, res) => {
   const [currentRows, previousRows, sourceStatus] = await Promise.all([
     getEventsForPeriod(start, endExclusive.toISOString().slice(0,10)),
     getEventsForPeriod(previousStart.toISOString().slice(0,10), start),
-    getPublicSourceStatus()
+    getComparisonSourceStatus(previousStart.toISOString().slice(0,10),start,endExclusive.toISOString().slice(0,10))
   ]);
   res.json({ok:true,...buildRegionComparison(currentRows, previousRows, {start, end:endExclusive.toISOString(), sourceStatus})});
 }));
