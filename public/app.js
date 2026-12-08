@@ -624,21 +624,6 @@ function normalizeEventCoords(ev) {return FireWatchData.normalizeEvents([ev])[0]
 function normalizeEventsCoords(items) {return FireWatchData.normalizeEvents(items);}
 function hasValidCoords(ev) {return FireWatchData.hasCoords(ev);}
 
-function makeEventMapLayer() {
-  if (typeof L.markerClusterGroup!=="function") return L.layerGroup();
-  return L.markerClusterGroup({
-    maxClusterRadius:56, removeOutsideVisibleBounds:true, showCoverageOnHover:false,
-    disableClusteringAtZoom:16, animate:!matchMedia("(prefers-reduced-motion: reduce)").matches,
-    iconCreateFunction(cluster) {
-      const markers=cluster.getAllChildMarkers();
-      const total=markers.reduce((sum,marker)=>sum+(marker.options.firewatchIncidentCount||1),0);
-      const active=markers.some(marker=>marker.options.firewatchContainsActive);
-      return L.divIcon({className:"fw-event-cluster"+(active?" is-active":""),html:`<span aria-label="${total} událostí">${total}</span>`,
-        iconSize:[38,38],iconAnchor:[19,19]});
-    }
-  });
-}
-
 function initMap() {
   map = L.map("map").setView([49.8, 15.3], 7);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -647,9 +632,9 @@ function initMap() {
   }).addTo(map);
 
   eventSourceLayers = {
-    stredocesky: makeEventMapLayer(),
-    praha: makeEventMapLayer(),
-    pardubicky: makeEventMapLayer()
+    stredocesky: L.layerGroup(),
+    praha: L.layerGroup(),
+    pardubicky: L.layerGroup()
   };
   markersLayer = L.layerGroup(Object.values(eventSourceLayers)).addTo(map);
   mapRegionLayerControl=L.control.layers(null, {
@@ -1504,7 +1489,7 @@ async function loadMapRegionOptions() {
           btn.setAttribute("aria-pressed","false");
           group.appendChild(btn);
         }
-        const layer=makeEventMapLayer();
+        const layer=L.layerGroup();
         eventSourceLayers[source.id]=layer;
         markersLayer?.addLayer(layer);
         mapRegionLayerControl?.addOverlay(layer,"Události · "+escapeHtml(label));
@@ -1677,16 +1662,8 @@ function wireMapWorkbench() {
     mapFocusedEventId=control.dataset.mapFocusId;
     const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (matchMedia("(max-width: 760px)").matches) document.getElementById("map")?.scrollIntoView?.({behavior:reduced?"instant":"smooth",block:"start"});
-    if (typeof layer.zoomToShowLayer==="function") {
-      const focusId=mapFocusedEventId;
-      layer.zoomToShowLayer(marker,()=>{
-        const current=mapEventsById.get(focusId);
-        if (mapFocusedEventId===focusId && current?.marker===marker) marker.openPopup();
-      });
-    } else {
-      map.setView(marker.getLatLng(),Math.max(map.getZoom(),11),{animate:!reduced});
-      marker.openPopup();
-    }
+    map.setView(marker.getLatLng(),Math.max(map.getZoom(),11),{animate:!reduced});
+    marker.openPopup();
     updateMapFocusedIncidentRow();
   });
   document.getElementById("mapMoreIncidents")?.addEventListener("click",()=>{
@@ -1721,30 +1698,16 @@ function renderMap(items, {query}={}) {
   }));
   distinctLayers.forEach(layer=>layer.clearLayers());mapEventPoints=[];mapEventsById=new Map();
   const rows=FireWatchData.normalizeEvents(items);let mapped=0;
-  let previousMarker=null;
-  const clusteredMarkers=new Map();
   for(const group of FireWatchData.groupMapEvents(rows)){
     const it=group.find(FireWatchData.isActive)||group[0];mapped+=group.length;
     const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(FireWatchData.isActive)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
-    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1,
-      firewatchIncidentCount:group.length,firewatchContainsActive:group.some(FireWatchData.isActive)});
+    const marker=L.marker([it.lat,it.lon],{icon,zIndexOffset:1000,opacity:!group.some(FireWatchData.isActive)?0.8:1});
     const popup=group.map(ev=>'<article class="fw-map-event"><b>'+escapeHtml(ev.title)+'</b> <span class="sourceBadge source-'+escapeHtml(ev.source||'stredocesky')+'">'+escapeHtml(sourceLabel(ev))+'</span><br>'+escapeHtml(ev.geo_municipality||ev.city_text||ev.place_text||'')+(ev.district_text?' · '+escapeHtml(ev.district_text):'')+'<br><span class="fw-map-status '+(FireWatchData.isActive(ev)?'active':'closed')+'">'+escapeHtml(statusLabelForEvent(ev))+'</span><br>'+escapeHtml(ev.time_label||'Čas události')+': '+escapeHtml(formatDate(ev.source_updated_at||ev.pub_date))+'<br>Začátek: '+escapeHtml(formatDate(ev.start_time_iso))+'<br>Délka: <span title="'+escapeHtml(FireWatchData.durationInfo(ev).tooltip)+'">'+escapeHtml(FireWatchData.durationText(ev))+'</span>'+(ev.is_closed && !ev.closure_inferred && ev.end_time_iso?'<br>Konec: '+escapeHtml(formatDate(ev.end_time_iso)):'')+'<br><strong class="fw-map-precision">'+escapeHtml(ev.geo_label||'Přibližná poloha')+'</strong><br><button type="button" class="eventDetailBtn" data-event-id="'+escapeHtml(ev.id)+'">Detail události</button></article>').join('');
     marker.bindPopup('<div class="fw-map-popup">'+(group.length>1?'<p>'+group.length+' událostí na stejném místě</p>':'')+popup+'</div>',{maxWidth:340,keepInView:true,autoPanPadding:[16,16]});
     const layer=sourceLayers[it.source] || sourceLayers.stredocesky;
-    if (typeof layer.addLayers==="function") {
-      const batch=clusteredMarkers.get(layer) || [];
-      batch.push(marker);
-      clusteredMarkers.set(layer,batch);
-    } else marker.addTo(layer);
-    mapEventPoints.push([it.lat,it.lon]);
+    marker.addTo(layer);mapEventPoints.push([it.lat,it.lon]);
     for (const event of group) mapEventsById.set(String(event.id),{marker,layer});
-    if(popupPoint===it.lat+'|'+it.lon) previousMarker={marker,layer};
-  }
-  for(const [layer,batch] of clusteredMarkers) layer.addLayers(batch);
-  if(previousMarker) {
-    const {marker,layer}=previousMarker;
-    // Do not pan or uncluster the map during automatic refresh.
-    if (!layer.getVisibleParent || layer.getVisibleParent(marker)===marker) {
+    if(popupPoint===it.lat+'|'+it.lon){
       marker.openPopup();
       const popup=marker.getPopup()?.getElement()?.querySelector('.fw-map-popup');if(popup)popup.scrollTop=popupScroll;
     }
