@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
 import {createTestDatabase} from '../test-support/database.js';
 import {pool} from '../db.js';
-import {facebookDailyWindow,formatFacebookDaily,makeFacebookDaily,readFacebookDailyRows} from '../facebook-daily.js';
+import {facebookDailyWindow,formatFacebookDaily,makeFacebookDaily,readFacebookDailyRows,readFacebookDailyBaseline} from '../facebook-daily.js';
 const testClock=new Date('2026-12-09T06:00:00Z');
 const day='2026-12-08';
 const incident={id:'a',source:'stredocesky',source_kind:'esp',event_type:'fire',is_jpo_event:true,title:'never publish title'};
@@ -67,6 +68,64 @@ test('detailed examples are derived from supported types and municipality only; 
  assert.match(text,/Evidované zásahy: 4/);
  assert.match(text,/Hoštka: Odstranění stromu z komunikace/);
  assert.match(text,/Hradištko: Požár nízké budovy/);
- assert.match(text,/Pokračující zásahy z dřívějška[\s\S]*Osov: Požár průmyslového objektu, III\. stupeň/);
+ assert.match(text,/Pokračující zásahy z dřívějška[\s\S]*Osov: Požár průmyslového objektu\. Nejvyšší potvrzený: III\. stupeň/);
  assert.doesNotMatch(text,/tajné|123|Lysá|sensitive|Jiná obec/);
+});
+
+test('the highlight varies, stays grounded and only uses strong same-weekday differences',()=>{
+ const rows=Array.from({length:36},(_,i)=>({...incident,id:String(i),
+   source:['stredocesky','stredocesky','stredocesky','pardubicky','ustecky','vysocina'][i%6],
+   event_type:i<18?'traffic':i<29?'tech':'fire'}));
+ const intro=text=>text.match(/Co z čísel vyčnívá\n([^\n]+)/)?.[1];
+ const alternatives=['2026-12-08','2026-12-09','2026-12-10'].map(d=>intro(formatFacebookDaily(d,rows)));
+ assert.equal(new Set(alternatives).size,3);
+ assert.ok(alternatives.some(x=>x.includes('přibližně 50')));
+ assert.ok(alternatives.some(x=>x.includes('v 4 krajích')));
+ assert.match(intro(formatFacebookDaily(day,rows,{baseline:[10,8,11,11]})),/zaznamenal 18 zásahů.*čtyř úterků.*byl 10/);
+ assert.doesNotMatch(intro(formatFacebookDaily(day,rows,{baseline:[16,17,18,19]})),/čtyř úterků/);
+ assert.doesNotMatch(formatFacebookDaily(day,[incident]),/Co z čísel vyčnívá/);
+});
+test('benchmark requires full hourly observation on all four previous weekdays and the report day',async()=>{
+ const db=await PGlite.create();
+ try{
+  await db.exec(`
+    CREATE TABLE ingest_log (source text, created_at timestamptz, error_text text);
+    CREATE TABLE events (id text, title text, link text, source text, source_kind text, event_type text,
+      started_at timestamptz, first_seen_at timestamptz, start_time_source text, start_time_iso text,
+      reported_at text, registered_at timestamptz, pub_date text, is_jpo_event boolean DEFAULT true);
+  `);
+  await db.query(`INSERT INTO ingest_log (source,created_at)
+    SELECT 'esp32_firewatch_v1', ts
+    FROM generate_series(0,4) n
+    CROSS JOIN LATERAL generate_series('2026-12-07T23:00:00Z'::timestamptz-n*INTERVAL '7 days','2026-12-08T22:00:00Z'::timestamptz-n*INTERVAL '7 days', INTERVAL '1 hour') ts`);
+  await db.query(`INSERT INTO events(id,title,link,source,source_kind,event_type,first_seen_at)
+    VALUES ('weekly','fixture','https://example.test/','stredocesky','esp','fire','2026-12-01T10:00:00Z'),
+    ('regional','fixture','https://example.test/','pardubicky','esp','fire','2026-12-01T10:00:00Z'),
+    ('manual','fixture','https://example.test/','stredocesky','manual','fire','2026-12-01T10:00:00Z')`);
+  assert.deepEqual(await readFacebookDailyBaseline(db,day),[1,0,0,0]);
+  await db.query("DELETE FROM ingest_log WHERE created_at='2026-12-01T08:00:00Z'");
+  assert.equal(await readFacebookDailyBaseline(db,day),null);
+ }finally{await db.close();}
+});
+test('ongoing major incidents distinguish the highest confirmed grade from a later HZS update',()=>{
+ const osov={...incident,id:'osov',title:'požár - průmyslové objekty',city_text:'Osov',carryover:true,verified_alarm_level:3};
+ const alarms=new Map([['osov',{level:1,url:'https://hzscr.gov.cz/stredocesky-kraj/overeny-clanek'}]]);
+ const text=formatFacebookDaily(day,[incident,osov],{alarms});
+ assert.match(text,/Nejvyšší potvrzený: III\. stupeň[\s\S]*Poslední potvrzená změna od HZS: I\. stupeň/);
+ assert.match(text,/https:\/\/hzscr\.gov\.cz/);
+ assert.doesNotMatch(formatFacebookDaily(day,[incident,osov],{alarms:new Map([['osov',{level:1,url:'https://example.test/'}]])}),/změna od HZS|example.test/);
+});
+test('daily examples cover different categories before repeating one',()=>{
+ const rows=[
+  ...['Kladno','Slaný','Beroun','Dobříš','Osov'].map((city,i)=>({...incident,id:String(i),city_text:city})),
+  {...incident,id:'t',event_type:'traffic',city_text:'Psáry'},
+  {...incident,id:'l',event_type:'hazmat',city_text:'Nehvizdy'},
+  {...incident,id:'h',event_type:'tech',city_text:'Mochov'}
+ ];
+ const text=formatFacebookDaily(day,rows);
+ const examples=text.split('\n').filter(line=>line.startsWith('• '));
+ assert.equal(examples.length,4);
+ assert.ok(examples.some(line=>line.includes('Psáry: Dopravní nehoda')));
+ assert.ok(examples.some(line=>line.includes('Nehvizdy: Únik')));
+ assert.ok(examples.some(line=>line.includes('Mochov: Technická pomoc')));
 });
