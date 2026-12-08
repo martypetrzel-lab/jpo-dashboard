@@ -169,3 +169,66 @@ test('actual HTTP routes reject anonymous editorial reads and mutations, and new
     }
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('official written lowering is explicit and independent of the historical peak',()=>{
+  const known={...city,verified_alarm_level:3};
+  const stated='Poplachový stupeň byl postupně snížen na II. a následně před půl dvanáctou v noci na I.';
+  const draft=draftFromArticle(known,url,article(undefined,stated+' Přes noc hasiči dohašovali lokální ohniska.'));
+  assert.deepEqual(draft.alarm,{level:1,steps:[2,1]});
+  assert.match(draft.text,/II\. stupeň.*I\. stupeň/);
+  assert.doesNotMatch(draft.text,/likvidaci|ukončení/);
+  for(const sentence of ['Poplachový stupeň bude snížen na II.','Poplachový stupeň nebyl snížen na I.',
+    'Poplachový stupeň byl snížen na II. a případně později na I.',
+    'Poplachový stupeň byl snížen na II. Poplachový stupeň byl později zvýšen na III.',
+    'Poplachový stupeň byl snížen na III. a následně na I.',
+    'Poplachový stupeň byl snížen na I. a následně na II.']){
+    assert.equal(draftFromArticle(known,url,article(undefined,sentence)).alarm,undefined,sentence);
+  }
+  assert.equal(draftFromArticle({...known,verified_alarm_level:null},url,article(undefined,stated)).alarm,undefined);
+});
+
+test('FireWatch rechecks the published original and appends a confirmed downgrade only once',async()=>{
+  const db=new PGlite(),sourceReads=[];
+  const now=new Date();
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  const [y,m,d]=day.split('-').map(Number);
+  const months='ledna února března dubna května června července srpna září října listopadu prosince'.split(' ');
+  const lead='Dne '+d+'. '+months[m-1]+' '+y+' bylo přijato oznámení o požáru haly v obci Osov.';
+  try{
+    await db.exec(`CREATE TABLE events (
+      id text PRIMARY KEY, source text, city_text text, district_text text, event_type text,
+      is_jpo_event bool, source_kind text, verified_alarm_level int, first_seen_at timestamptz,
+      registered_at timestamptz, reported_at text, start_time_source text, start_time_iso text, status_text text);
+      INSERT INTO events VALUES ('tracked','stredocesky','Osov','Beroun','fire',true,'esp',3,NOW(),null,null,null,null,'ACTIVE');`);
+    await ensureEditorialSchema(db);
+    let responseArticle=article(lead,'Poplachový stupeň byl snížen na II.');
+    const fetcher=async(req)=>{
+      sourceReads.push(req);
+      return new Response(req===url?responseArticle:'<main></main>',{headers:{'content-type':'text/html'}});
+    };
+    const manual=makeDispatchEditorial(db,{fetcher});
+    assert.ok(await manual.publish('tracked',{title:'Zásah v Osově',text:'Původní potvrzená informace o požáru.',url,reviewed:true}));
+    const args={fetcher,autoFrom:new Date(now.getTime()-60_000).toISOString()};
+    const service=makeDispatchEditorial(db,args);
+    const recheck=async()=>{
+      await db.query("UPDATE dispatch_editorial SET checked_at=NOW()-INTERVAL '30 minutes'");
+      return service.run();
+    };
+    assert.equal((await recheck()).alarm_updates,1);
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,2);
+    assert.ok(sourceReads.includes(url));
+    responseArticle=article(lead,'Poplachový stupeň byl postupně snížen na II. a následně před půl dvanáctou v noci na I.');
+    assert.equal((await recheck()).alarm_updates,1);
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,1);
+    assert.equal((await recheck()).alarm_updates,0);
+    responseArticle=article(lead,'Poplachový stupeň byl snížen na II.');
+    assert.equal((await recheck()).alarm_updates,0);
+    assert.equal((await service.latestPublishedAlarm('tracked')).level,1);
+    assert.equal((await service.listPublic('tracked'))[0].published.length,3);
+    const unchanged=(await db.query('SELECT verified_alarm_level,status_text FROM events')).rows[0];
+    assert.deepEqual(unchanged,{verified_alarm_level:3,status_text:'ACTIVE'});
+    await service.withdraw('tracked');
+    assert.equal((await recheck()).alarm_updates,0);
+    assert.equal(await service.latestPublishedAlarm('tracked'),null);
+  }finally{await db.close();}
+});

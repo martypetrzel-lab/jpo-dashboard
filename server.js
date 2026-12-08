@@ -3439,7 +3439,9 @@ app.get("/api/events/:id/detail", safeRoute(async (req, res) => {
     const row = await getEventDetailById(req.params.id);
     if (!row) return res.status(404).json({ ok: false, error: "event_not_found" });
     const event=publicEventGeo(annotateEventTime(row));
-    return res.json({ ok:true,event:{...event,response_plan:selectDispatchPlan(event)} });
+    const alarm=event.source==="stredocesky"&&Number(event.verified_alarm_level)>=2
+      ? await editorial.latestPublishedAlarm(event.id).catch(()=>null) : null;
+    return res.json({ ok:true,event:{...event,response_plan:selectDispatchPlan(event),...(alarm?{editorial_alarm:alarm}:{})} });
   } catch (e) {
     console.error("[event-detail-get]", e.code || "operation_failed");
     return res.status(500).json({ ok: false, error: "event_detail_get_failed" });
