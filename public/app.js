@@ -685,8 +685,30 @@ function loadMapStationsIfNeeded() {
   stationsReadyPromise=loadStations().finally(()=>{stationsReadyPromise=null;});
 }
 
+let previousHszLayers=null;
+function applyRoadMapMode(mode) {
+  const card=document.getElementById("mapCard");
+  card.dataset.mapLayer=mode;
+  document.getElementById("mapHzsPane").hidden=mode==="traffic";
+  const title=document.getElementById("mapWorkspaceTitle");
+  title.textContent=mode==="traffic"?"Dopravní mapa":mode==="all"?"Mapa výjezdů a dopravy":"Mapa výjezdů";
+  const fit=document.getElementById("mapFitBtn");
+  if(fit)fit.textContent=mode==="traffic"?"Přiblížit omezení":"Přiblížit výjezdy";
+  if(mode==="traffic"){
+    if(!previousHszLayers)previousHszLayers=Object.values(eventSourceLayers).filter(layer=>map.hasLayer(layer));
+    previousHszLayers.forEach(layer=>map.removeLayer(layer));
+    if(hzsLayer&&map.hasLayer(hzsLayer))map.removeLayer(hzsLayer);
+    stopAllSims();
+  } else {
+    previousHszLayers?.forEach(layer=>map.addLayer(layer));
+    previousHszLayers=null;
+    if(document.getElementById("hzsStationsToggle")?.checked&&!map.hasLayer(hzsLayer))hzsLayer.addTo(map);
+  }
+  safeInvalidateMap();
+}
+
 function showMapWorkspace() {
-  if (mapActive) {safeInvalidateMap();return true;}
+  if (mapActive) {if(mapPickCancelAction)window.FireWatchRoadMap?.focusHzs();safeInvalidateMap();return true;}
   if (!initMap()) {
     const summary=document.getElementById("mapDataSummary");
     if (summary) summary.textContent="Mapové podklady se nepodařilo načíst. Seznam výjezdů zůstává dostupný.";
@@ -701,6 +723,8 @@ function showMapWorkspace() {
   loadMapStationsIfNeeded();
   safeInvalidateMap();
   if(latestMapEventsQuery!==null) renderMap(latestItemsSnapshot,{query:latestMapEventsQuery});
+  window.FireWatchRoadMap?.start(map,applyRoadMapMode);
+  if(mapPickCancelAction)window.FireWatchRoadMap?.focusHzs();
   return true;
 }
 
@@ -708,6 +732,7 @@ function hideMapWorkspace() {
   if (!mapActive) return;
   mapActive=false;
   mapViewportGeneration++;
+  window.FireWatchRoadMap?.stop();
   stopAllSims();
   if (mapTiles && map?.hasLayer(mapTiles)) map.removeLayer(mapTiles);
 }
@@ -1645,7 +1670,7 @@ function renderMapIncidents(items=mapIncidentsCurrentItems, options={}) {
       <div class="mapIncidentBody"><span class="mapIncidentIcon" aria-hidden="true">${escapeHtml(meta.emoji)}</span><div>
         ${position ? `<button type="button" class="mapIncidentTitle" aria-pressed="false" aria-label="Ukázat na mapě: ${title}" data-map-focus-id="${id}">${title}</button>`
          : `<b class="mapIncidentTitle">${title}</b>`}
-        <small>${place} · ${status}${position ? "" : " · bez spolehlivé polohy"}</small>
+        <small>${place} · ${status}${position ? (FireWatchData.mapLocationKind?.(it)==="exact" ? " · přesná poloha" : " · přibližná poloha") : " · bez zobrazené polohy"}</small>
         <small>${escapeHtml(fmtDate)}</small>
       </div></div>
       <button type="button" class="btn eventDetailBtn mapIncidentDetail" data-event-id="${id}" aria-label="Detail: ${title}">Detail</button>
@@ -1726,6 +1751,9 @@ function wireMapWorkbench() {
       if (finish("Mapa vystředěna na vaši polohu.")) map.setView([latitude,longitude],Math.max(map.getZoom(),12));
     },()=>finish("Polohu se nepodařilo získat. Zkontrolujte oprávnění nebo vyberte kraj."),{timeout:10000,maximumAge:60000});
   });
+  document.getElementById("mapPositionFilter")?.addEventListener("change",()=>{
+    if(mapActive&&latestMapEventsQuery!==null)renderMap(latestItemsSnapshot,{query:latestMapEventsQuery});
+  });
   picker.addEventListener("change",()=>setDay(picker.value));
   document.getElementById("mapDayPrevious")?.addEventListener("click",()=>setDay(FireWatchData.calendarDayOffset(picker.value || eventLocalDateKey(Date.now()),-1)));
   document.getElementById("mapDayNext")?.addEventListener("click",()=>setDay(FireWatchData.calendarDayOffset(picker.value,1)));
@@ -1778,7 +1806,12 @@ function renderMap(items, {query}={}) {
     }
   }));
   distinctLayers.forEach(layer=>layer.clearLayers());mapEventPoints=[];mapEventsById=new Map();
-  const rows=FireWatchData.normalizeEvents(items);let mapped=0;
+  const normalized=FireWatchData.normalizeEvents(items),exactOnly=document.getElementById("mapPositionFilter")?.value==="exact";
+  const locationFor=it=>FireWatchData.mapLocationKind?.(it) || (FireWatchData.hasCoords(it)?"approximate":"missing");
+  const rows=normalized.filter(it=>!exactOnly||locationFor(it)==="exact").map(it=>locationFor(it)==="withheld" ?
+    {...it,geo_reliable:false,geo_label:"Přesný bod nezobrazujeme kvůli soukromí."}:it);
+  const exact=rows.filter(it=>locationFor(it)==="exact").length;
+  let mapped=0;
   for(const group of FireWatchData.groupMapEvents(rows)){
     const it=group.find(FireWatchData.isActive)||group[0];mapped+=group.length;
     const icon=group.length>1?L.divIcon({className:'fw-shared-marker',html:'<span class="'+(group.some(FireWatchData.isActive)?'active':'closed')+'">'+group.length+'</span>',iconSize:[36,36]}):makeEventIcon(it.event_type,it);
@@ -1794,8 +1827,8 @@ function renderMap(items, {query}={}) {
     }
   }
   const summary=document.getElementById('mapDataSummary');if(summary) summary.textContent=(!rows.length && regionAwaitingFirstEsp(getFiltersFromUi().source))
-    ? "Čeká na první přenos z ESP." : mapped+' na mapě · '+(rows.length-mapped)+' bez spolehlivé polohy';
-  if ((!mapHasFitted || changed) && mapEventPoints.length) {fitEventMap();mapHasFitted=true;}
+    ? "Čeká na první přenos z ESP." : mapped+' na mapě · '+exact+' přesných · '+(mapped-exact)+' přibližných · '+(rows.length-mapped)+' bez zobrazené polohy';
+  if ((!mapHasFitted || changed) && mapEventPoints.length && globalThis.FireWatchRoadMap?.mode()!=="traffic") {fitEventMap();mapHasFitted=true;}
   mapIncidentsCurrentItems=rows;
   renderMapIncidents(rows);
   updateMapWorkbenchControls();
@@ -6170,7 +6203,7 @@ function setupSupportersTab() {
 document.addEventListener("DOMContentLoaded", setupSupportersTab);
 
 document.getElementById("eventsSortSelect")?.addEventListener("change",()=>renderTable(latestItemsSnapshot));
-document.getElementById("mapFitBtn")?.addEventListener("click",fitEventMap);
+document.getElementById("mapFitBtn")?.addEventListener("click",()=>window.FireWatchRoadMap?.mode()==="traffic"?window.FireWatchRoadMap.fit():fitEventMap());
 document.getElementById("mapResetBtn")?.addEventListener("click",()=>map?.setView([49.8,15.3],7));
 
 // Keyboard dismissal and a focus trap shared by existing dialogs.

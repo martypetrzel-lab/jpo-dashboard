@@ -144,3 +144,39 @@ test('Pardubice detail produces a bounded address query and accepts only the exp
  assert.equal(evaluatePardubickyCandidate({...valid,address:{...valid.address,state:'Středočeský kraj'}},c).reason,'state_mismatch');
  assert.equal(evaluatePardubickyCandidate({...valid,address:{...valid.address,county:'okres Pardubice'}},c).reason,'district_mismatch');
 });
+
+for(const [source,city,region,coords,baseAddress] of [
+ ['praha','Praha 11','Hlavní město Praha',[50.03,14.49],{city:'Praha',city_district:'Praha 11'}],
+ ['pardubicky','Letohrad','Pardubický kraj',[50.03,16.49],{town:'Letohrad',county:'Ústí nad Orlicí'}]
+])test(source+' requires exact published street and number, or a genuine road feature',()=>{
+ const e={source,city_text:city,place_text:'Nová 1356/6A',district_text:'Ústí nad Orlicí'};
+ const c=eventLocation(e);
+ const house={lat:coords[0],lon:coords[1],addresstype:'house',name:'Nová',address:{...baseAddress,country_code:'cz',state:region,road:'Nova',house_number:'1356/6a'}};
+ const evalFor=(patch,ctx=c)=>evaluateCandidate({...house,...patch,address:{...house.address,...patch.address}},ctx);
+ assert.equal(evalFor({}).precision,'exact');
+ assert.equal(evalFor({}, {...c,detail:'Nová'}).accepted,false);
+ assert.equal(evalFor({address:{house_number:'1356/6'}}).accepted,false);
+ assert.equal(evalFor({address:{house_number:'6a'}}).accepted,false);
+ assert.equal(evalFor({address:{house_number:''}}).accepted,false);
+ assert.equal(evalFor({address:{road:''}}).accepted,false);
+ assert.equal(evalFor({address:{road:'Nová Ves'}}).accepted,false);
+ assert.equal(evalFor({addresstype:'road',address:{house_number:''}}).precision,'locality');
+ if(source==='praha')assert.equal(evalFor({address:{city_district:''}}).accepted,false);
+ const [lat,lon]=coords;
+ const old={...e,lat,lon,geo_precision:'exact',geo_source:'nominatim',geo_context_key:cacheKey(c).replace(/^v4\|/,'v3|')};
+ assert.equal(annotateEventGeo(old).geo_reliable,false);
+ assert.equal(annotateEventGeo(old).geo_failure_reason,'legacy_address_match');
+ assert.deepEqual([annotateEventGeo(old).lat,annotateEventGeo(old).lon],coords);
+ assert.equal(annotateEventGeo({...old,geo_context_key:cacheKey(c)}).geo_reliable,true);
+ assert.equal(annotateEventGeo({...old,geo_source:'regional_public_source',geo_failure_reason:'not_found',geo_context_key:'old-failed-context'}).geo_label,'Poloha zveřejněná zdrojem');
+ assert.equal(canImprove({...old,geo_source:'regional_public_source'},{...evalFor({})},true),false);
+});
+test('private and medical details are never submitted to remote address search',async()=>{
+ const queries=[];
+ const geo=createGeocoder({fetchImpl:async url=>{queries.push(url.searchParams.get('q'));return {ok:true,json:async()=>[]};}});
+ for(const fields of [{address_public:false},{subtype:'Otevření bytu'},{title:'Zdravotnická pomoc'}]){
+  await geo.lookup({source:'praha',city_text:'Praha 11',place_text:'Chráněná 42',...fields},{remote:true});
+ }
+ assert.ok(queries.length>=3);
+ assert.ok(queries.every(q=>q.includes('Praha')&&!q.includes('Chráněná')&&!q.includes('42')));
+});

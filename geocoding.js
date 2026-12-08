@@ -8,7 +8,8 @@ export const insidePardubicky = (lat,lon) => insideCz(lat,lon) && lat>=49.50 && 
 const insideForContext=context=>context.source==='praha'?insidePraha:context.source==='pardubicky'?insidePardubicky:context.source==='stredocesky'?insideStc:insideCz;
 // v3 invalidates negative v2 results produced before Nominatim's `district`
 // address field was understood.
-export function cacheKey(context) {return ['v3',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
+const strictAddressRegion=context=>['praha','pardubicky'].includes(context.source);
+export function cacheKey(context) {return [strictAddressRegion(context)?'v4':'v3',context.municipality,context.locality,context.district,context.state,context.country,context.detail].map(normalizeName).join('|');}
 const candidateDistrict=address=>normalizeDistrict(address.district || address.county || address.state_district || '');
 const contextIdentity=key=>String(key || '').replace(/^v\d+\|/,'');
 const sameContext=(stored,current)=>contextIdentity(stored)===contextIdentity(current);
@@ -80,6 +81,35 @@ export function evaluateCandidate(candidate, context) {
   else if(!['city','town','village','municipality'].includes(type))return reject('detail_not_matched');
   return {accepted:true,lat,lon,precision,confidence,source:'nominatim',display_name:String(candidate.display_name || ''),context_key:cacheKey(context)};
 }
+const municipalityTypes=['city','town','village','municipality'];
+const localityTypes=['suburb','hamlet','neighbourhood','quarter','borough','city_district'];
+const roadTypes=['road','street','pedestrian','residential','living_street','tertiary','secondary','primary','unclassified','service','footway','path'];
+const houseNumberPattern=/^[0-9]+[a-z]?(?:\/[0-9]+[a-z]?)?$/i;
+function matchPublishedAddress(candidate,context) {
+  const address=candidate.address||{},type=candidate.addresstype||candidate.type;
+  // Only an actual road field is evidence for a building address. A road feature
+  // itself may use its name. Never conflate a similarly named street or POI.
+  const isRoad=roadTypes.includes(type);
+  const road=normalizeName(address.road || address.pedestrian || (isRoad?candidate.name:''));
+  const detail=normalizeName(context.detail).replace(/\s*\/\s*/g,'/');
+  if(!road || !detail)return null;
+  const hasNumber=String(address.house_number||'').trim();
+  const number=hasNumber.toLowerCase().replace(/\s*\/\s*/g,'/');
+  const suffix=detail.startsWith(road+' ')?detail.slice(road.length+1):'';
+  if(!isRoad && !municipalityTypes.includes(type) && !localityTypes.includes(type) &&
+     houseNumberPattern.test(number) && number===suffix)return {precision:'exact',confidence:95};
+  if(isRoad && !hasNumber && (detail===road || houseNumberPattern.test(suffix)))return {precision:'locality',confidence:85};
+  return null;
+}
+const isSensitiveDetail=event=>{
+  const labels=[event.event_type,event.eventType,event.title,event.subtype].map(normalizeName).join(' ');
+  return event.address_public===false || event.addressPublic===false ||
+    /zdravot|medical|resuscit|otevreni bytu|otevreni uzavrenych prostor|transport pacient/.test(labels);
+};
+const geocodeContext=event=>{
+  const context=eventLocation(event);
+  return strictAddressRegion(context) && isSensitiveDetail(event)?{...context,detail:''}:context;
+};
 export function evaluatePardubickyCandidate(candidate,context){
   const address=candidate.address||{},lat=Number(candidate.lat),lon=Number(candidate.lon),reject=reason=>({accepted:false,reason});
   if(String(address.country_code||'').toLowerCase()!=='cz')return reject('country_mismatch');
@@ -88,10 +118,11 @@ export function evaluatePardubickyCandidate(candidate,context){
   if(context.district&&normalizeName(candidateDistrict(address))!==normalizeName(context.district))return reject('district_mismatch');
   const type=candidate.addresstype||candidate.type;if(['county','state','region','country','state_district'].includes(type))return reject('administrative_result');
   const municipalities=[address.city,address.town,address.village,address.municipality];if(!municipalities.some(value=>normalizeName(value)===normalizeName(context.municipality)))return reject('municipality_mismatch');
-  const detail=normalizeName(context.detail),road=normalizeName(address.road||candidate.name);
-  if(detail&&road&&(detail.includes(road)||road.includes(detail.replace(/\s+\d+[a-z/\d-]*$/,''))))return {accepted:true,lat,lon,precision:address.house_number?'exact':'locality',confidence:address.house_number?95:84,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
-  const locality=normalizeName(context.locality);if(locality&&[address.suburb,address.neighbourhood,address.hamlet,candidate.name].some(value=>normalizeName(value)===locality))return {accepted:true,lat,lon,precision:'locality',confidence:82,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
-  if(!['city','town','village','municipality'].includes(type)&&detail)return reject('detail_not_matched');
+  const detail=normalizeName(context.detail);
+  const match=matchPublishedAddress(candidate,context);
+  if(match)return {accepted:true,lat,lon,...match,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
+  const locality=normalizeName(context.locality);if(locality&&localityTypes.includes(type)&&[address.suburb,address.neighbourhood,address.hamlet,candidate.name].some(value=>normalizeName(value)===locality))return {accepted:true,lat,lon,precision:'locality',confidence:82,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
+  if(!municipalityTypes.includes(type))return reject('detail_not_matched');
   return {accepted:true,lat,lon,precision:'municipality',confidence:70,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
 }
 export function evaluatePrahaCandidate(candidate, context) {
@@ -105,13 +136,14 @@ export function evaluatePrahaCandidate(candidate, context) {
   const expectedDistrict=normalizeName(context.municipality || context.district);
   const actualDistrict=[address.city_district,address.suburb,address.borough,address.quarter].map(normalizeName).find(value=>/^praha \d+$/.test(value));
   if(/^praha \d+$/.test(expectedDistrict) && actualDistrict && actualDistrict!==expectedDistrict)return reject('district_mismatch');
-  const road=normalizeName(address.road || address.pedestrian || candidate.name), detail=normalizeName(context.detail);
-  if(detail && road && (detail.includes(road) || road.includes(detail.replace(/\s+\d+[a-z/\d-]*$/,'')))) {
-    return {accepted:true,lat,lon,precision:address.house_number?'exact':'locality',confidence:address.house_number?95:85,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
+  const detail=normalizeName(context.detail);
+  const match=matchPublishedAddress(candidate,context);
+  if(match && (!/^praha \d+$/.test(expectedDistrict) || actualDistrict===expectedDistrict)) {
+    return {accepted:true,lat,lon,...match,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
   }
   const locality=normalizeName(context.locality);
-  if(locality && [address.suburb,address.neighbourhood,address.quarter,candidate.name].some(value=>normalizeName(value)===locality))return {accepted:true,lat,lon,precision:'locality',confidence:82,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
-  if(/^praha \d+$/.test(expectedDistrict) && actualDistrict===expectedDistrict)return {accepted:true,lat,lon,precision:'district',confidence:60,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
+  if(locality && localityTypes.includes(type) && [address.suburb,address.neighbourhood,address.quarter,candidate.name].some(value=>normalizeName(value)===locality))return {accepted:true,lat,lon,precision:'locality',confidence:82,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
+  if(/^praha \d+$/.test(expectedDistrict) && localityTypes.includes(type) && actualDistrict===expectedDistrict && normalizeName(candidate.name)===expectedDistrict)return {accepted:true,lat,lon,precision:'district',confidence:60,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
   if(expectedDistrict==='praha' && ['city','municipality'].includes(type))return {accepted:true,lat,lon,precision:'municipality',confidence:55,source:'nominatim',display_name:String(candidate.display_name||''),context_key:cacheKey(context)};
   return reject(detail?'detail_not_matched':'district_mismatch');
 }
@@ -121,22 +153,27 @@ export function selectCandidate(candidates,context) {
   if(accepted.some(c=>c.confidence===accepted[0].confidence && (c.lat!==accepted[0].lat || c.lon!==accepted[0].lon)))return {precision:'failed',failure_reason:'ambiguous_result',lat:null,lon:null};
   return accepted[0];
 }
-export function protectedCoordinates(event) {return event.geo_verified===true || /manual|admin/i.test(event.geo_source || '');}
+export function protectedCoordinates(event) {return event.geo_verified===true || event.geo_source==='regional_public_source' || /manual|admin/i.test(event.geo_source || '');}
 export function canImprove(event, proposal, repair=false) {
-  const context=eventLocation(event),inside=insideForContext(context);
+  const context=geocodeContext(event),inside=insideForContext(context);
   if(protectedCoordinates(event) || !inside(proposal?.lat,proposal?.lon) || !ranks[proposal?.precision])return false;
   if(proposal.context_key && !sameContext(proposal.context_key,cacheKey(context)))return false;
   if(event.lat==null || event.lon==null)return true;
-  if(repair && ['district_fallback','outside_expected_area'].includes(annotateEventGeo(event).geo_failure_reason))return true;
+  if(repair && ['district_fallback','outside_expected_area','legacy_address_match','private_address_detail'].includes(annotateEventGeo(event).geo_failure_reason))return true;
   return !!event.geo_precision && (ranks[proposal.precision] || 0)>(ranks[event.geo_precision] || 0);
 }
 export function annotateEventGeo(event) {
-  const context=eventLocation(event), center=localCenter(context);
+  const context=geocodeContext(event), center=localCenter(context);
   const inside=insideForContext(context);
   let precision=event.geo_precision, reason=event.geo_failure_reason || '';
   const fallback=(Number(event.lat)===50.1073 && Number(event.lon)===14.725) || (Number(event.lat)===49.9833 && Number(event.lon)===14.3333);
   if(!inside(event.lat,event.lon))reason=event.lat==null || event.lon==null ? (reason || 'missing_coordinates') : 'outside_expected_area';
+  else if(event.geo_source==='regional_public_source'){precision='exact';reason='';}
   else if(fallback && !event.geo_verified)reason='district_fallback';
+  else if(strictAddressRegion(context) && !protectedCoordinates(event) && event.geo_source==='nominatim' &&
+    ['exact','locality','district','municipality'].includes(precision) && !String(event.geo_context_key||'').startsWith('v4|'))reason='legacy_address_match';
+  else if(strictAddressRegion(context) && !protectedCoordinates(event) && isSensitiveDetail(event) &&
+    event.geo_source==='nominatim' && precision==='exact')reason='private_address_detail';
   else if(precision && precision!=='manual' && event.geo_context_key && !sameContext(event.geo_context_key,cacheKey(context)))reason='context_mismatch';
   else if(precision && precision!=='manual' && event.geo_confidence!=null && Number(event.geo_confidence)<60)reason='low_confidence';
   else if(!precision && /^manual_event_(create|edit)$/.test(event.geo_source || '')){precision='manual';reason='';}
@@ -158,7 +195,7 @@ export function diagnoseCoordinates(events) {
 export function createGeocoder({fetchImpl=fetch,getCache=async()=>null,setCache=async()=>{},reserve=async()=>{},endpoint='https://nominatim.openstreetmap.org/search',userAgent='FireWatchCZ/1.1 (https://firewatchcz.cz/)'}={}) {
   let queue=Promise.resolve();const inFlight=new Map();
   async function lookup(event,{remote=false,refresh=false}={}) {
-    const context=eventLocation(event),key=cacheKey(context),queries=buildQueries(context);
+    const context=geocodeContext(event),key=cacheKey(context),queries=buildQueries(context);
     if(!queries.length)return {lat:null,lon:null,precision:'failed',failure_reason:'missing_municipality',query:'',context_key:key};
     const inside=insideForContext(context);
     if(!refresh){const cached=await getCache(key);if(cached && cached.context_key===key && (cached.precision==='failed' || inside(cached.lat,cached.lon)))return cached;}

@@ -22,7 +22,7 @@
 
   <link rel="stylesheet" href="interface.css?v=dispatch-stories-2" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
-  <link rel="stylesheet" href="responsive.css?v=map-focus-1" />
+  <link rel="stylesheet" href="responsive.css?v=map-traffic-1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -484,6 +484,16 @@
         <h2 id="mapWorkspaceTitle" tabindex="-1">Mapa výjezdů</h2>
         <button id="mapLocateBtn" class="btn" type="button" title="Vystředit mapu na moji polohu">◎ Moje poloha</button>
       </header>
+      <div id="mapLayerModes" class="mapLayerModes" aria-label="Vrstvy mapy" role="group" hidden>
+        <button type="button" class="btn" aria-pressed="true" data-map-mode="hzs">HZS</button>
+        <button type="button" class="btn" aria-pressed="false" data-map-mode="traffic">Doprava</button>
+        <button type="button" class="btn" aria-pressed="false" data-map-mode="all">Vše</button>
+      </div>
+      <label id="mapTrafficTypeWrap" class="mapTrafficTypeWrap" hidden>Doprava (aktuální)
+        <select id="mapTrafficType"><option value="">Všechny typy</option><option value="closure">Uzavírky</option>
+          <option value="accident">Nehody</option><option value="works">Práce na silnici</option>
+          <option value="queue">Kolony</option><option value="weather">Sjízdnost / počasí</option><option value="restriction">Jiná omezení</option></select>
+      </label>
       <div class="mapWorkbenchControls">
         <div class="mapDayControls" role="group" aria-label="Datum na mapě">
           <button type="button" class="btn" id="mapDayPrevious" aria-label="Předchozí den">‹</button>
@@ -496,6 +506,7 @@
           <label>Typ výjezdu<select id="mapTypeFilter"></select></label>
           <label>Kraj<select id="mapRegionFilter"></select></label>
           <label>Stav<select id="mapStatusFilter"></select></label>
+          <label>Poloha<select id="mapPositionFilter"><option value="all">Všechny</option><option value="exact">Jen přesné</option></select></label>
         </div>
       </div>
       <div class="mapToolbar">
@@ -514,11 +525,18 @@
       <p class="hint mapPositionNote" id="mapPositionNote" role="status" hidden></p>
       <div class="mapWorkbench">
         <div id="map" role="region" aria-label="Interaktivní mapa výjezdů"></div>
-        <section class="mapIncidentsPane" aria-labelledby="mapIncidentsTitle">
+        <div class="mapSidePanels"><section id="mapHzsPane" class="mapIncidentsPane" aria-labelledby="mapIncidentsTitle">
           <header><h3 id="mapIncidentsTitle">Výjezdy ve výběru</h3><span id="mapIncidentsCount"></span></header>
           <ul id="mapIncidentsList" class="mapIncidentsList"></ul>
           <button type="button" class="btn mapMoreIncidents" id="mapMoreIncidents" hidden>Zobrazit další</button>
         </section>
+        <section id="mapTrafficPane" class="mapIncidentsPane" aria-labelledby="mapTrafficTitle" hidden>
+          <header><h3 id="mapTrafficTitle">Dopravní situace</h3><span id="mapTrafficCount"></span></header>
+          <p id="mapTrafficStatus" class="hint" role="status"></p>
+          <ul id="mapTrafficList" class="mapIncidentsList"></ul>
+          <button type="button" class="btn mapMoreIncidents" id="mapTrafficMore" hidden>Zobrazit další</button>
+          <a class="hint mapTrafficSource" href="https://dopravniinfo.gov.cz/" target="_blank" rel="noopener noreferrer">Zdroj dopravních hlášení: ŘSD / NDIC ↗</a>
+        </section></div>
       </div>
       <div class="mapDisclaimer">
         Stanice, trasy i pohyb vozidel jsou pouze orientační a simulované. Nejde o reálné sledování jednotek ani o neveřejná data.
@@ -1288,9 +1306,10 @@ Události bez souřadnic</div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="event-utils.js?v=map-focus-1"></script>
+  <script src="event-utils.js?v=map-traffic-1"></script>
   <script src="dispatch-stories.js?v=4"></script>
-  <script src="app.js?v=dispatch-stories-1"></script>
+  <script src="road-traffic-map.js?v=1"></script>
+  <script src="app.js?v=map-traffic-1"></script>
 
   
 </div>

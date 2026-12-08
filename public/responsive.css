@@ -206,3 +206,27 @@ body[data-workspace="map"] #mapCard .mapWorkbench #map { block-size:clamp(330px,
 /* Only the compact primary navigation sticks; the status bar scrolls normally. */
 .fwAppShell > .topbar { position:relative; top:auto; }
 @media print { .fwPrimaryNav, .fwSecondaryMobileNav { display:none !important; } }
+
+/* HZS and road alerts are independent views on the same base map. */
+.mapLayerModes { display:flex; flex-wrap:wrap; gap:4px; width:max-content; max-width:100%; margin:.4rem auto; padding:4px; border-radius:999px; background:var(--fw-panel); border:1px solid var(--fw-line); }
+.mapLayerModes .btn { border-radius:999px; min-height:42px; }
+.mapLayerModes [aria-pressed=true] { background:#ffc080; border-color:#ffc080; color:#21180e; font-weight:700; }
+.mapTrafficTypeWrap { display:inline-flex; align-items:center; gap:8px; padding:4px 0; color:var(--fw-muted); }
+.mapTrafficTypeWrap select { min-height:42px; }
+.mapSidePanels { display:grid; grid-auto-rows:minmax(0,1fr); min-width:0; min-height:0; gap:8px; }
+#mapTrafficPane { grid-template-rows:auto auto minmax(0,1fr) auto auto; }
+#mapTrafficStatus,.mapTrafficSource { margin:2px 12px; }
+.mapTrafficSource { padding-bottom:7px; }
+.fwTrafficRowBody { display:grid; gap:2px; min-width:0; }
+.fwTrafficRowBody small { color:var(--fw-muted); }
+.fwTrafficDot { --traffic:#d98135; box-sizing:border-box; width:32px; height:32px; display:grid; place-items:center; border-radius:50%; font-weight:800; font-size:17px; color:#21160e; background:var(--traffic); border:2px solid #fff; box-shadow:0 2px 6px #2229; }
+.fwTrafficCluster { font-size:13px; }
+.fwTrafficPopup { display:grid; gap:4px; }
+.fwTrafficPopup p { margin:2px 0; }
+#mapCard[data-map-layer=traffic] .mapWorkbenchControls,
+#mapCard[data-map-layer=traffic] #mapCoverageNote,
+#mapCard[data-map-layer=traffic] #mapDataSummary,
+#mapCard[data-map-layer=traffic] .mapLegendDisclosure,
+#mapCard[data-map-layer=traffic] .leaflet-control-layers,
+#mapCard[data-map-layer=traffic] .mapDisclaimer { display:none !important; }
+@media (max-width:760px) { .mapSidePanels { grid-auto-rows:auto; } .mapSidePanels .mapIncidentsPane { min-height:235px; } }

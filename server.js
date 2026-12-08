@@ -1,3 +1,4 @@
+import { makeRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
@@ -3601,6 +3602,12 @@ app.get("/api/admin/events/search", requireAdmin, safeRoute(async (req, res) => 
     console.error("[admin-events-search]", e.code || "operation_failed");
     return res.status(500).json({ ok: false, error: "admin_events_search_failed" });
   }
+}));
+
+const readRoadTraffic=makeRoadTraffic({enabled:process.env.FIREWATCH_TRAFFIC_RSS==="1"});
+app.get("/api/map/traffic",safeRoute(async(_req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  res.json(await readRoadTraffic());
 }));
 
 const editorialWebEnabled=process.env.DISPATCH_EDITORIAL_WEB_PUBLISH!=='0';

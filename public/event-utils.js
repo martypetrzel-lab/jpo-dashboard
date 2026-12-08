@@ -21,6 +21,12 @@
     const lat = coordinate(event?.lat), lon = coordinate(event?.lon);
     return event?.geo_reliable !== false && lat !== null && lon !== null && lat >= 48.5 && lat <= 51.1 && lon >= 12 && lon <= 18.9;
   }
+  function mapLocationKind(event) {
+    if(!hasCoords(event))return 'missing';
+    const words=[event.title,event.subtype,event.event_type].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+    if(/transport pacienta|prevoz pacienta|pomoc pacientovi|pokus o sebevrazd|sebevrazd/.test(words))return 'withheld';
+    return event.geo_precision==='exact'||(event.geo_precision==='manual'&&event.geo_verified===true)?'exact':'approximate';
+  }
   function groupMapEvents(items) {
     const groups=new Map();
     for(const event of normalizeEvents(items)) {if(!hasCoords(event))continue;const key=event.lat+'|'+event.lon;const group=groups.get(key)||[];group.push(event);groups.set(key,group);}
@@ -185,5 +191,5 @@
     for(const offset of [120,60]){const date=new Date(wall-offset*60000);if(pragueInput(date.toISOString())===normalized)return date.toISOString();}
     return null;
   }
-  scope.FireWatchData = Object.freeze({cleanDistrict,districtKey,coordinate,hasCoords,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,pardubickyOnScene,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,calendarDayOffset,pragueInput,pragueIso});
+  scope.FireWatchData = Object.freeze({cleanDistrict,districtKey,coordinate,hasCoords,mapLocationKind,groupMapEvents,normalizeEvents,eventsForRegion,stateUnconfirmed,isActive,pardubickyOnScene,sortEvents,registrationSeconds,duration,durationInfo,durationText,safeLink,reconnectDelay,calendarDayOffset,pragueInput,pragueIso});
 })(globalThis);
