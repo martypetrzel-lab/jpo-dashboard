@@ -1,3 +1,4 @@
+import { estimateEspBattery } from "./esp-battery.js";
 import { selectDispatchPlan } from "./dispatch-plan.js";
 import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
@@ -108,6 +109,7 @@ import {
   getSetting,
   upsertEspDeviceStatus,
   getEspDeviceStatus,
+  getEspBatterySamples,
   incPageVisit,
   getVisitStats,
   createUserPublic,
@@ -3146,7 +3148,10 @@ app.get('/api/admin/esp-status', requireAdmin, safeRoute(async (_req,res) => {
   const device = await getEspDeviceStatus();
   if (!device) return res.json({ok:true,device:null,online:false,ageSeconds:null});
   const ageSeconds = Math.max(0, Math.floor((Date.now()-new Date(device.last_seen_at).getTime())/1000));
-  res.json({ok:true,device,online:Number.isFinite(ageSeconds) && ageSeconds <= 120,ageSeconds});
+  const online = Number.isFinite(ageSeconds) && ageSeconds <= 120;
+  const samples = await getEspBatterySamples().catch(() => []);
+  res.set('Cache-Control','private, no-store').json({ok:true,device,online,ageSeconds,
+    battery_runtime:estimateEspBattery(samples,{online})});
 }));
 
 app.post("/api/ingest", requireKey, handleIngest);

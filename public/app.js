@@ -4698,6 +4698,25 @@ function formatDiagTime(value) {
   catch { return String(value); }
 }
 
+function batteryRuntimeLabel(runtime) {
+  function duration(minutes) {
+    const hours = Math.floor(minutes / 60), remainder = minutes % 60;
+    return hours ? `${hours} h${remainder ? ` ${remainder} min` : ""}` : `${remainder} min`;
+  }
+  switch (runtime?.state) {
+    case "estimate": {
+      const min = runtime.min_minutes, max = runtime.max_minutes;
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max <= min || max > 1440) break;
+      return `Odhad do rezervy 5 %: ${min ? `${duration(min)} až ` : "do "}${duration(max)}`;
+    }
+    case "stale": return "Výdrž: chybí čerstvé měření.";
+    case "low": return "Nízká baterie: brzy připoj napájení.";
+    case "learning": return "Výdrž: sbírám průběh vybíjení.";
+    case "not_discharging": return "Výdrž: zatím nevidím souvislé vybíjení.";
+  }
+  return "Výdrž: čekám na měření baterie.";
+}
+
 function renderEspDeviceStatus(payload) {
   const device = payload?.device || null;
   const online = !!payload?.online;
@@ -4721,12 +4740,33 @@ function renderEspDeviceStatus(payload) {
     fill.classList.toggle("isLow", batteryPercent != null && batteryPercent <= 20);
   }
   if (shell) shell.setAttribute("aria-valuenow", String(batteryPercent ?? 0));
+  const runtime = payload?.battery_runtime;
+  const runtimeLine = document.getElementById("espBatteryRuntime");
+  if (runtimeLine) runtimeLine.textContent = batteryRuntimeLabel(runtime);
+  const measured = document.getElementById("espBatteryMeasured");
+  if (measured) measured.textContent = runtime?.observed_at
+    ? `Vzorek pro odhad: ${formatDiagTime(runtime.observed_at)}` : "";
   const firmware = document.getElementById("espFirmware");
   if (firmware) firmware.textContent = `Firmware ${device?.firmware || "—"}`;
   const seen = document.getElementById("espLastSeen");
   if (seen) seen.textContent = formatDiagTime(device?.last_seen_at);
   const rss = document.getElementById("espLastRss");
   if (rss) rss.textContent = formatDiagTime(device?.last_rss_at);
+}
+
+async function refreshEspDeviceStatus() {
+  try {
+    const response = await fetch("/api/admin/esp-status", {
+      credentials: "include", cache: "no-store", signal: AbortSignal.timeout(8000)
+    });
+    if (response.ok) {
+      const payload = await response.json();
+      if (payload.ok && currentUser?.role === "admin") renderEspDeviceStatus(payload);
+      return;
+    }
+  } catch {}
+  const runtime = document.getElementById("espBatteryRuntime");
+  if (runtime) runtime.textContent = "Výdrž: stav se nepodařilo obnovit.";
 }
 
 async function loadIngestDiagnostics() {
@@ -4736,14 +4776,10 @@ async function loadIngestDiagnostics() {
   try {
     if (summary) summary.textContent = "Načítám diagnostiku…";
 
-    const [r, espResponse] = await Promise.all([
-      fetch("/api/admin/ingest-diagnostics?limit=20", { credentials: "include", cache: "no-store" }),
-      fetch("/api/admin/esp-status", { credentials: "include", cache: "no-store" })
-    ]);
+    void refreshEspDeviceStatus();
+    const r = await fetch("/api/admin/ingest-diagnostics?limit=20", { credentials: "include", cache: "no-store" });
     const j = await r.json();
     if (!r.ok || !j.ok) throw new Error(j.detail || j.error || "diagnostics failed");
-    const espPayload = await espResponse.json().catch(() => ({ok:false}));
-    if (espResponse.ok && espPayload.ok) renderEspDeviceStatus(espPayload);
 
     const latestEvent = j.latestEvent;
     const latestIngestAt = j.latestIngestAt;
@@ -4965,6 +5001,9 @@ loadMapRegionOptions().finally(()=>loadAll());
 
 window.FireWatchLiveTab.start({
   refresh() {
+    if (currentUser?.role === "admin" &&
+        document.getElementById("modalBackdrop")?.style.display !== "none" &&
+        document.getElementById("adminModal")?.style.display !== "none") void refreshEspDeviceStatus();
     if (mapPickCancelAction) return; // Do not interrupt an admin placing a pin.
     if (mapActive && getFiltersFromUi().day === "today") void loadMapRegionOptions();
     void loadAll({ auto: true });

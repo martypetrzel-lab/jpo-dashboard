@@ -138,6 +138,15 @@ export async function initDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+  // Five-minute ring slots for the single configured Heltec; at most 288 rows total.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS esp_battery_samples (
+      slot INTEGER PRIMARY KEY CHECK (slot BETWEEN 0 AND 287),
+      observed_at TIMESTAMPTZ NOT NULL,
+      battery_mv INTEGER NOT NULL,
+      battery_percent INTEGER NOT NULL
+    );
+  `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS page_visits_daily (
       day DATE NOT NULL,
@@ -437,7 +446,7 @@ export async function upsertEspDeviceStatus({
   const cleanFirmware = firmware == null ? null : String(firmware).trim().slice(0, 80);
   const mv = Number.isInteger(Number(batteryMv)) && Number(batteryMv) >= 2500 && Number(batteryMv) <= 5000
     ? Number(batteryMv) : null;
-  const percent = Number.isInteger(Number(batteryPercent)) && Number(batteryPercent) >= 0 && Number(batteryPercent) <= 100
+  const percent = batteryPercent != null && batteryPercent !== "" && Number.isInteger(Number(batteryPercent)) && Number(batteryPercent) >= 0 && Number(batteryPercent) <= 100
     ? Number(batteryPercent) : null;
   const rssDate = lastRssAt && Number.isFinite(Date.parse(lastRssAt)) ? new Date(lastRssAt).toISOString() : null;
   const count = Number.isInteger(Number(lastItemCount)) && Number(lastItemCount) >= 0 && Number(lastItemCount) <= 500
@@ -460,6 +469,15 @@ export async function upsertEspDeviceStatus({
       updated_at=NOW()
     RETURNING *
   `, [cleanId, cleanFirmware || null, mv, percent, rssDate, hash || null, count, error || null]);
+  if (cleanId === "heltec-v4" && mv >= 3000 && mv <= 4350 && percent != null) {
+    await pool.query(`
+      INSERT INTO esp_battery_samples(slot,observed_at,battery_mv,battery_percent)
+      VALUES (MOD(FLOOR(EXTRACT(EPOCH FROM NOW())/300)::int,288),NOW(),$1,$2)
+      ON CONFLICT(slot) DO UPDATE SET observed_at=EXCLUDED.observed_at,
+        battery_mv=EXCLUDED.battery_mv,battery_percent=EXCLUDED.battery_percent
+      WHERE esp_battery_samples.observed_at <= EXCLUDED.observed_at - INTERVAL '23 hours'
+    `,[mv,percent]).catch(() => console.warn("[esp-battery] sample unavailable"));
+  }
   return result.rows[0] || null;
 }
 
@@ -470,6 +488,15 @@ export async function getEspDeviceStatus(deviceId = "heltec-v4") {
     FROM esp_device_status WHERE device_id=$1 LIMIT 1
   `, [String(deviceId || "heltec-v4").slice(0, 80)]);
   return result.rows[0] || null;
+}
+
+export async function getEspBatterySamples() {
+  const result = await pool.query(`
+    SELECT observed_at,battery_mv,battery_percent FROM esp_battery_samples
+    WHERE observed_at >= NOW()-INTERVAL '4 hours'
+    ORDER BY observed_at
+  `);
+  return result.rows;
 }
 
 // ---------------- AUTH: users / sessions / audit ----------------

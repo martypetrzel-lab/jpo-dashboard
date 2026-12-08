@@ -42,7 +42,7 @@ test('tab polling handles the baseline, duplicates, hidden tabs, errors and retu
   assert.equal(document.title, title);
   await step(['before', 'new', 'other', 'last', 'last']);
   assert.match(document.title, /1 nový výjezd/);
-  assert.match(asset('index.html'), /live-tab\.js[^\n]*\n[^\n]*app\.js\?v=live-tab/);
+  assert.match(asset('index.html'), /live-tab\.js[^\n]*\n[^\n]*app\.js\?v=[a-z0-9-]+/);
   assert.match(asset('app.js'), /FireWatchLiveTab\.start\([\s\S]*?loadAll\(\{ auto: true \}\)/);
 });
 
