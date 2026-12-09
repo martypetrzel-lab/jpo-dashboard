@@ -1,0 +1,23 @@
+#fw-visit-analytics {
+  position: fixed; inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+  z-index: 8991; width: min(390px, calc(100vw - 24px)); pointer-events: none; text-align: left;
+  color: #eaf0f6; font: 14px/1.45 system-ui, sans-serif;
+}
+#fw-visit-analytics * { box-sizing: border-box; }
+#fw-visit-analytics-panel {
+  background: #151d29; color: #eaf0f6; border: 1px solid #627186; border-radius: 12px;
+  pointer-events: auto; margin-bottom: 8px; padding: 14px; box-shadow: 0 7px 22px #0007;
+}
+#fw-visit-analytics-panel[hidden] { display: none; }
+#fw-visit-analytics h2 { font: 700 17px/1.25 system-ui, sans-serif; color: inherit; margin: 0 0 5px; }
+#fw-visit-analytics p { color: inherit; margin: 0 0 7px; }
+#fw-visit-analytics a { color: #f0ad93; text-decoration: underline; }
+#fw-visit-analytics button {
+  pointer-events: auto; cursor: pointer; min-height: 36px; border: 1px solid #8494a9;
+  border-radius: 8px; background: #1c2837; color: #f4f7fa; padding: 6px 11px;
+  font: 650 13px/1.3 system-ui, sans-serif;
+}
+#fw-visit-analytics button:hover { background: #26384b; }
+#fw-visit-analytics button:focus-visible, #fw-visit-analytics a:focus-visible { outline: 2px solid #f0ad93; outline-offset: 3px; }
+#fw-visit-analytics > button { display: block; margin-left: auto; }
+#fw-visit-analytics .fw-analytics-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
