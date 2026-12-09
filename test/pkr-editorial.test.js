@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
-import {parsePkrAlarmRows,makePkrEditorial,ensurePkrEditorialSchema} from '../pkr-editorial.js';
+import {parsePkrAlarmRows,makePkrEditorial,ensurePkrEditorialSchema,applyPkrAlarm,applyVerifiedNecinCorrection} from '../pkr-editorial.js';
 
 const now=new Date('2026-12-08T10:00:00Z');
 const title='požár - shromaždiště osob - Kutná Hora';
@@ -72,5 +72,43 @@ test('poll serializes bounded official requests, persists throttle, stores evide
   assert.deepEqual(await app.refresh(),{checked:2,stored:0,failed:1,throttled:false});
   assert.equal((await app.list()).length,1);
   assert.equal((await db.query("SELECT to_regclass('events') AS table_name")).rows[0].table_name,null);
+ } finally {await db.close();}
+});
+
+test('official ID and exact ESP source revision are required; only alarm fields change',async()=>{
+ const db=new PGlite(),source='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/208480/';
+ try {
+  await db.exec(`CREATE TABLE events (
+    id text PRIMARY KEY, source text, source_kind text, is_jpo_event bool, source_url text,
+    title text,city_text text,district_text text,source_updated_at text,first_seen_at timestamptz,
+    alarm_level int, verified_alarm_level smallint,alarm_level_text text,is_major_event bool,major_reason text,
+    is_closed bool,duration_seconds int,lat float
+  );`);
+  const necin='požár - průmyslové objekty, sklady - Nečín';
+  const date='2026-12-09T16:45:00.000Z';
+  await db.query(`INSERT INTO events VALUES ('RSS_FEED_208480','stredocesky','esp',TRUE,$1,$2,'Nečín','Příbram',$3,
+    '2026-12-09T15:40:07Z',0,NULL,NULL,FALSE,NULL,FALSE,600,49)`,[source,necin,date]);
+  const htmlRow=row({text:necin,city:'Nečín<br>okres Příbram',date:'9. prosince 2026, 17:45',status:'probíhá zásah'});
+  const [record]=parsePkrAlarmRows(page('2',htmlRow),2,new Date('2026-12-09T17:30:00Z'));
+  const detail=page('2',htmlRow).replace('name="stupen_poplachu__exact" value="2"','name="id__exact" value="208480"');
+  const before=(await db.query('SELECT * FROM events')).rows[0];
+  const ignored=async()=>{throw new Error('must not fetch')};
+  assert.equal(await applyPkrAlarm(db,{...record,updated_at:'2026-12-09T16:46:00.000Z'},{fetchDetail:ignored}),null);
+  await db.exec(`INSERT INTO events SELECT 'RSS_FEED_9999',source,source_kind,is_jpo_event,source_url,title,city_text,district_text,
+    source_updated_at,first_seen_at,alarm_level,verified_alarm_level,alarm_level_text,is_major_event,major_reason,is_closed,duration_seconds,lat FROM events`);
+  assert.equal(await applyPkrAlarm(db,record,{fetchDetail:ignored}),null);
+  await db.exec("DELETE FROM events WHERE id='RSS_FEED_9999'");
+  assert.equal(await applyPkrAlarm(db,record,{fetchDetail:async()=>detail.replace('208480','9999')}),null);
+  assert.equal(await applyPkrAlarm(db,record,{fetchDetail:async()=>detail.replace('II.','III.')}),null);
+  const updated=await applyPkrAlarm(db,record,{fetchDetail:async url=>{assert.equal(url,source);return detail;}});
+  assert.equal(updated.alarm_level,2);
+  assert.equal(updated.major_reason.includes(source),true);
+  const after=(await db.query('SELECT * FROM events')).rows[0];
+  assert.deepEqual(after,{...before,alarm_level:2,verified_alarm_level:2,alarm_level_text:'II. stupeň poplachu',is_major_event:true,major_reason:updated.major_reason});
+  assert.equal(await applyPkrAlarm(db,record,{fetchDetail:ignored}),null);
+  assert.equal(await applyVerifiedNecinCorrection(db),null);
+  await db.exec("UPDATE events SET alarm_level=0, verified_alarm_level=NULL, is_closed=TRUE");
+  assert.equal((await applyVerifiedNecinCorrection(db)).alarm_level,2);
+  assert.equal((await db.query('SELECT is_closed FROM events')).rows[0].is_closed,true);
  } finally {await db.close();}
 });
