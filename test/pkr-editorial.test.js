@@ -86,7 +86,7 @@ test('official ID and exact ESP source revision are required; only alarm fields 
   );`);
   const necin='požár - průmyslové objekty, sklady - Nečín';
   const date='2026-12-09T16:45:00.000Z';
-  await db.query(`INSERT INTO events VALUES ('RSS_FEED_208480','stredocesky','esp',TRUE,$1,$2,'Nečín','Příbram',$3,
+  await db.query(`INSERT INTO events VALUES ('RSS_FEED_208480','stredocesky','esp',TRUE,$1,$2,'Nečín','okres Příbram',$3,
     '2026-12-09T15:40:07Z',0,NULL,NULL,FALSE,NULL,FALSE,600,49)`,[source,necin,date]);
   const htmlRow=row({text:necin,city:'Nečín<br>okres Příbram',date:'9. prosince 2026, 17:45',status:'probíhá zásah'});
   const [record]=parsePkrAlarmRows(page('2',htmlRow),2,new Date('2026-12-09T17:30:00Z'));

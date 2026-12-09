@@ -91,7 +91,7 @@ export async function applyVerifiedNecinCorrection(db) {
   const url='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/208480/';
   const {rows}=await db.query(`SELECT id FROM events
     WHERE id=$1 AND source='stredocesky' AND source_kind='esp' AND is_jpo_event IS TRUE
-    AND source_url=$2 AND title=$3 AND city_text='Nečín' AND district_text='Příbram'
+    AND source_url=$2 AND title=$3 AND city_text='Nečín'
     AND first_seen_at >= '2026-12-09T15:40:00Z'::timestamptz
     AND first_seen_at < '2026-12-09T15:41:00Z'::timestamptz`,
   [id,url,'požár - průmyslové objekty, sklady - Nečín']);
