@@ -4716,7 +4716,13 @@ function batteryRuntimeLabel(runtime) {
     case "stale": return "Výdrž: chybí čerstvé měření.";
     case "low": return "Nízká baterie: brzy připoj napájení.";
     case "learning": return "Výdrž: sbírám průběh vybíjení.";
-    case "not_discharging": return "Výdrž: zatím nevidím souvislé vybíjení.";
+    case "discharging": {
+      const drop = runtime.drop_mv, minutes = runtime.trend_minutes;
+      return Number.isInteger(drop) && drop > 0 && Number.isInteger(minutes) && minutes > 0
+        ? `Baterie klesá o ${drop} mV za ${duration(minutes)}. Na odhad výdrže zatím chybí data.`
+        : "Baterie klesá. Na odhad výdrže zatím chybí data.";
+    }
+    case "not_discharging": return "Výdrž: z měření zatím není patrný souvislý pokles.";
   }
   return "Výdrž: čekám na měření baterie.";
 }
