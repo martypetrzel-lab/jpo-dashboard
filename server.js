@@ -2,7 +2,7 @@ import { estimateEspBattery } from "./esp-battery.js";
 import { selectDispatchPlan } from "./dispatch-plan.js";
 import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
-import { makePkrEditorial } from './pkr-editorial.js';
+import { applyVerifiedNecinCorrection, makePkrEditorial } from './pkr-editorial.js';
 import { hzsRegions, makeHzsNews } from "./hzs-news.js";
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
@@ -3653,7 +3653,7 @@ app.post("/api/admin/hzs-news/:id/hide",requireAdmin,safeRoute(async(req,res)=>{
     action:'hide_hzs_news',details:req.params.id,ip:getClientIp(req)});
   res.json({ok:true});
 }));
-const pkrEditorial=makePkrEditorial(pool);
+const pkrEditorial=makePkrEditorial(pool,{verifyAlarms:process.env.DISPATCH_EDITORIAL_PKR_ALARMS!=='0'});
 app.get("/api/admin/dispatch-stories/pkr",requireAdmin,safeRoute(async(_req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.json({ok:true,items:await pkrEditorial.list()});
@@ -4366,11 +4366,14 @@ const runPkrEditorial=()=>pkrEditorial.refresh().then(result=>{
 }).catch(error=>console.warn('[dispatch-editorial-pkr]',error.code||'source_check_failed'));
 const editorialTick=(startup=false)=>{
   void runEditorial(startup);
-  // Public county HTML, read-only enrichment for the editorial queue; never an ingest channel.
+  // Official alarm enrichment for existing ESP events only; never an ingest channel.
   if(process.env.DISPATCH_EDITORIAL_PKR!=='0')void runPkrEditorial();
 };
 const editorialTimer=process.env.DISPATCH_EDITORIAL_AUTO==='0'?null:setInterval(editorialTick,10*60*1000);
 if(editorialTimer)editorialTick(true);
+void applyVerifiedNecinCorrection(pool).then(event=>{
+  if(event)console.info('[dispatch-editorial-pkr] verified correction RSS_FEED_208480 II');
+}).catch(error=>console.warn('[dispatch-editorial-pkr]',error.code||'correction_failed'));
 const runHzsNews=()=>hzsNews.run().then(result=>{
   if(result) console.info('[hzs-regional-news]',JSON.stringify(result));
 }).catch(()=>console.warn('[hzs-regional-news] check_failed'));

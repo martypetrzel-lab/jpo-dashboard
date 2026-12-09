@@ -41,15 +41,16 @@ export async function ensureVerifiedAlarmSchema(db) {
   await db.query(verifiedAlarmSchema);
 }
 
-export async function markVerifiedAlarm(db, id, { level, label, reason }) {
+export async function markVerifiedAlarm(db, id, { level, label, reason }, guard = null) {
   const result = await db.query(
     `UPDATE events
        SET verified_alarm_level = $2::smallint, alarm_level = $2::integer, alarm_level_text = $3,
            is_major_event = TRUE, major_reason = $4
      WHERE id = $1 AND COALESCE(alarm_level, 0) <= $2::integer
        AND COALESCE(verified_alarm_level, 0) < $2::smallint
+       ${guard ? "AND source_updated_at = $5::text" : ""}
      RETURNING id, alarm_level, alarm_level_text, is_major_event, major_reason`,
-    [id, level, label, reason]
+    [id, level, label, reason, ...(guard ? [guard.sourceRevision] : [])]
   );
   return result.rows[0] ?? null;
 }

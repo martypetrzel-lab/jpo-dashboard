@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {parse} from 'node-html-parser';
+import {markVerifiedAlarm,parseAlarmOnly} from './alarm-only.js';
 
 const base='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/?stupen_poplachu__exact=';
 const levels=Object.freeze({2:['2','II.'],3:['3','III.'],4:['Z','Z - zvláštní']});
@@ -62,6 +63,43 @@ export function parsePkrAlarmRows(html,level,now=new Date()) {
   return [...out.values()];
 }
 
+// The portal's list has no event ID. Match the exact source revision from
+// the ESP, then verify the grade on the official ID-specific page.
+export async function applyPkrAlarm(db,row,{fetchDetail}={}) {
+  const {rows}=await db.query(`SELECT id,source_url,alarm_level,verified_alarm_level FROM events
+    WHERE source='stredocesky' AND source_kind='esp' AND is_jpo_event IS TRUE
+      AND title=$1 AND city_text=$2 AND source_updated_at=$3 LIMIT 2`,
+  [row.title,row.city,row.updated_at]);
+  if(rows.length!==1)return null;
+  const event=rows[0], id=/^RSS_FEED_(\d+)$/.exec(event.id)?.[1];
+  if(!id||Number(event.verified_alarm_level)>=row.level||Number(event.alarm_level)>row.level)return null;
+  const url='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/'+id+'/';
+  if(event.source_url!==url)return null;
+  const html=await fetchDetail(url);
+  const scope=parse(html).querySelector('#changelist');
+  if(scope?.querySelector('input[name="id__exact"]')?.getAttribute('value')!==id)return null;
+  const records=parsePkrAlarmRows(html,row.level,new Date(row.updated_at));
+  if(records.length!==1||records[0].key!==row.key)return null;
+  const patch=parseAlarmOnly({alarmLevel:row.level,reason:'Ověřeno na portálu Středočeského kraje: '+url});
+  return markVerifiedAlarm(db,event.id,patch,{sourceRevision:row.updated_at});
+}
+
+// Explicit, ID-specific correction verified in both official PKR and ESP;
+// keeps the historical peak even if the official live status later changes.
+export async function applyVerifiedNecinCorrection(db) {
+  const id='RSS_FEED_208480';
+  const url='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/208480/';
+  const {rows}=await db.query(`SELECT id FROM events
+    WHERE id=$1 AND source='stredocesky' AND source_kind='esp' AND is_jpo_event IS TRUE
+    AND source_url=$2 AND title=$3 AND city_text='Nečín' AND district_text='Příbram'
+    AND first_seen_at >= '2026-12-09T15:40:00Z'::timestamptz
+    AND first_seen_at < '2026-12-09T15:41:00Z'::timestamptz`,
+  [id,url,'požár - průmyslové objekty, sklady - Nečín']);
+  if(!rows.length)return null;
+  return markVerifiedAlarm(db,id,parseAlarmOnly({alarmLevel:2,
+    reason:'Portál Středočeského kraje, 9. 12. 2026 17:45: '+url}));
+}
+
 export async function ensurePkrEditorialSchema(db) {
   await db.query(`CREATE TABLE IF NOT EXISTS pkr_editorial_evidence (
     key TEXT PRIMARY KEY, title TEXT NOT NULL, city TEXT NOT NULL, level INTEGER NOT NULL CHECK(level IN (2,3,4)),
@@ -100,8 +138,19 @@ function pkrPageIsExpected(html,level) {
     /^Nalezeno záznamů:\s*0$/.test(clean(doc.querySelector('#paginator_result_count')?.text));
 }
 
-export function makePkrEditorial(db,{fetcher=fetch,now=()=>new Date()}={}) {
+export function makePkrEditorial(db,{fetcher=fetch,now=()=>new Date(),verifyAlarms=false}={}) {
   let inflight=null;
+  async function fetchHtml(url) {
+    const response=await fetcher(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(9000),
+      headers:{accept:'text/html','user-agent':'FireWatchCZ editorial evidence (https://firewatchcz.cz/)'}});
+    if(!response.ok)throw new Error('pkr_http_'+response.status);
+    return boundedHtml(response);
+  }
+  const diagnostic=error=>{
+    const value=error?.cause?.code||error?.code||error?.message;
+    return /^(pkr_http_\d{3}|unrecognized_pkr_page|pkr_limit|invalid_pkr_response|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT|UNABLE_TO_VERIFY_LEAF_SIGNATURE)$/.test(value)
+      ?value:error?.name==='TimeoutError'?'timeout':'check_failed';
+  };
   async function run() {
     const checkedAt=new Date(now()).toISOString();
     const claim=await db.query(`INSERT INTO pkr_editorial_poll(singleton,last_attempt_at) VALUES(TRUE,$1)
@@ -109,12 +158,11 @@ export function makePkrEditorial(db,{fetcher=fetch,now=()=>new Date()}={}) {
       WHERE pkr_editorial_poll.last_attempt_at <= EXCLUDED.last_attempt_at - INTERVAL '30 minutes'
       RETURNING singleton`,[checkedAt]);
     if(!claim.rows.length)return {checked:0,stored:0,failed:0,throttled:true};
-    let checked=0,stored=0,failed=0;
+    let checked=0,stored=0,failed=0,applied=0,budget=3;
+    const errors={};
     for(const level of [2,3,4]) {
       try {
-        const response=await fetcher(base+levels[level][0],{method:'GET',redirect:'error',signal:AbortSignal.timeout(6000),
-          headers:{accept:'text/html','user-agent':'FireWatchCZ editorial evidence (https://firewatchcz.cz/)'}});
-        const html=await boundedHtml(response);
+        const html=await fetchHtml(base+levels[level][0]);
         if(!pkrPageIsExpected(html,level))throw new Error('unrecognized_pkr_page');
         const records=parsePkrAlarmRows(html,level,new Date(checkedAt));
         for(const row of records) {
@@ -122,12 +170,22 @@ export function makePkrEditorial(db,{fetcher=fetch,now=()=>new Date()}={}) {
             VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(key) DO NOTHING RETURNING key`,
           [row.key,row.title,row.city,row.level,row.status,row.updated_at,row.source_url,checkedAt]);
           stored+=result.rows.length;
+          // Limit remote ID checks per cycle. No fetch for old or unmatched rows.
+          if(verifyAlarms&&budget>0&&Date.parse(row.updated_at)>=Date.parse(checkedAt)-24*hour) {
+            try {
+              const result=await applyPkrAlarm(db,row,{fetchDetail:async url=>{
+                budget--;
+                return fetchHtml(url);
+              }});
+              if(result)applied++;
+            } catch(error) { errors[diagnostic(error)]=(errors[diagnostic(error)]||0)+1; }
+          }
         }
         checked++;
-      } catch {failed++;}
+      } catch(error) {failed++; errors[diagnostic(error)]=(errors[diagnostic(error)]||0)+1;}
     }
     await db.query(`DELETE FROM pkr_editorial_evidence WHERE observed_at < $1::timestamptz - INTERVAL '60 days'`,[checkedAt]);
-    return {checked,stored,failed,throttled:false};
+    return {checked,stored,failed,throttled:false,...(verifyAlarms?{applied,errors}:{})};
   }
   function refresh() {
     if(!inflight)inflight=run().finally(()=>{inflight=null;});
