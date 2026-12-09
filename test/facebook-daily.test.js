@@ -77,7 +77,7 @@ test('the highlight varies, stays grounded and only uses strong same-weekday dif
    source:['stredocesky','stredocesky','stredocesky','pardubicky','ustecky','vysocina'][i%6],
    event_type:i<18?'traffic':i<29?'tech':'fire'}));
  const intro=text=>text.match(/Co z čísel vyčnívá\n([^\n]+)/)?.[1];
- const alternatives=['2026-12-08','2026-12-09','2026-12-10'].map(d=>intro(formatFacebookDaily(d,rows)));
+ const alternatives=['2026-12-08','2026-12-12','2026-12-10'].map(d=>intro(formatFacebookDaily(d,rows)));
  assert.equal(new Set(alternatives).size,3);
  assert.ok(alternatives.some(x=>x.includes('přibližně 50')));
  assert.ok(alternatives.some(x=>x.includes('v 4 krajích')));
@@ -128,4 +128,30 @@ test('daily examples cover different categories before repeating one',()=>{
  assert.ok(examples.some(line=>line.includes('Psáry: Dopravní nehoda')));
  assert.ok(examples.some(line=>line.includes('Nehvizdy: Únik')));
  assert.ok(examples.some(line=>line.includes('Mochov: Technická pomoc')));
+});
+test('only the approved 10 December edition uses the detailed layout and grounded local highlights',()=>{
+ const detailsDay=facebookDailyWindow(new Date('2026-12-10T06:00:00Z')).day;
+ const brno={...incident,source:'jihomoravsky',city_text:'Brno',district_text:'Brno-město'};
+ const rows=[
+  {...brno,id:'brno-1',event_type:'traffic',title:'Dopravní nehoda – Brno – DN 2 OA'},
+  {...brno,id:'brno-2',event_type:'tech',title:'Technická pomoc – Brno – Uzavření hlavního přívodu vody.'},
+  {...brno,id:'brno-3',title:'požár'},
+  {...incident,city_text:'Vavřinec',title:'požár - sazí v komíně - Vavřinec'},
+  {...incident,id:'skladka',city_text:'Nová Ves pod Pleší',title:'požár - skládka - Nová Ves pod Pleší'},
+  {...incident,id:'st',event_type:'tech',city_text:'Nový Knín',title:'technická pomoc - odstranění stromu - Nový Knín'},
+  {...incident,id:'p',source:'plzensky',city_text:'Plzeň'},
+  {...brno,id:'private',is_jpo_event:false,title:'tajný detail ulice'},
+  {...brno,id:'old',carryover:true,verified_alarm_level:2}
+ ];
+ const text=formatFacebookDaily(detailsDay,rows);
+ assert.match(text,/Evidované zásahy: 7/);
+ assert.match(text,/Přehled podle typu\n🔥 Požáry: 4\n🛠️ Technická pomoc: 2\n🚗 Dopravní nehody: 1/);
+ assert.match(text,/Přehled podle krajů[\s\S]*Jihomoravský: 3[\s\S]*Plzeňský: 1 \(jen ukončené zásahy\)/);
+ assert.match(text,/Kde se vyjíždělo opakovaně\n• Brno: 3 zásahy, například nehoda dvou osobních aut a uzavření hlavního přívodu vody/);
+ assert.match(text,/Vavřinec: Požár sazí v komíně/);
+ assert.match(text,/Nová Ves pod Pleší: Požár skládky/);
+ assert.doesNotMatch(text,/tajný detail/);
+ for(const d of ['2026-12-08','2026-12-10']){
+  assert.doesNotMatch(formatFacebookDaily(d,rows),/Kde se vyjíždělo|Přehled podle typu/);
+ }
 });
