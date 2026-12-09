@@ -20,7 +20,7 @@ test('only a steady, recent loss produces a range down to the reserve',()=>{
   assert.equal(state.state,'estimate');
   assert.ok(state.min_minutes<295 && state.max_minutes>295);
   assert.equal(state.min_minutes%15,0);
-  assert.equal(estimateEspBattery(samples.slice(-12),{online:true,now}).state,'learning');
+  assert.equal(estimateEspBattery(samples.slice(-12),{online:true,now}).state,'discharging');
   assert.equal(estimateEspBattery(samples,{online:false,now}).state,'stale');
   assert.equal(estimateEspBattery(samples,{online:true,now:now+11*minute}).state,'stale');
   assert.equal(estimateEspBattery(samples.map(r=>({...r,battery_mv:3960,battery_percent:72})),{online:true,now}).state,'not_discharging');
@@ -29,6 +29,19 @@ test('only a steady, recent loss produces a range down to the reserve',()=>{
   assert.equal(estimateEspBattery([...samples.slice(0,-1),{...samples.at(-1),battery_mv:4200,battery_percent:100}],{online:true,now}).state,'not_discharging');
   assert.equal(estimateEspBattery([{...samples.at(-1),battery_mv:3500,battery_percent:5}],{online:true,now}).state,'low');
   assert.equal(estimateEspBattery([{...samples.at(-1),battery_mv:2750}],{online:true,now}).state,'no_samples');
+});
+
+test('a modest persistent voltage drop is visible without an ETA',()=>{
+  const now=Date.now();
+  const options={online:true,now};
+  const slow=recent(20,now).map((r,i)=>({...r,battery_mv:4140-2*i,battery_percent:97}));
+  const state=estimateEspBattery(slow,options);
+  assert.equal(state.state,'discharging');
+  assert.ok(state.drop_mv>=20 && state.trend_minutes>0);
+  assert.equal(state.min_minutes,undefined);
+  assert.equal(estimateEspBattery(slow.map((r,i)=>({...r,battery_mv:4100+i%2*4})),options).state,'not_discharging');
+  assert.equal(estimateEspBattery([...slow.slice(0,-1),{...slow.at(-1),battery_mv:4220}],options).state,'not_discharging');
+  assert.equal(estimateEspBattery(slow.slice(-6),options).state,'not_discharging');
 });
 
 test('ESP ingest samples in bounded slots and only administrators get the forecast',async t=>{
@@ -81,6 +94,7 @@ test('admin card renders a range, learning or stale state without a fake zero',(
   assert.equal(context.batteryRuntimeLabel({state:'estimate',min_minutes:180,max_minutes:270}),'Odhad do rezervy 5 %: 3 h až 4 h 30 min');
   assert.match(context.batteryRuntimeLabel({state:'learning'}),/sbírám/);
   assert.match(context.batteryRuntimeLabel({state:'stale'}),/chybí/);
+  assert.match(context.batteryRuntimeLabel({state:'discharging',drop_mv:24,trend_minutes:60}),/24 mV za 1 h/);
   assert.match(context.batteryRuntimeLabel({state:'estimate',min_minutes:null,max_minutes:null}),/čekám/);
   const html=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/id="adminModal"[\s\S]*id="espBatteryRuntime"/);

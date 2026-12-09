@@ -21,28 +21,44 @@ export function estimateEspBattery(rows, {now=Date.now(), online=false}={}) {
   const observed_at = new Date(last.time).toISOString();
   if (!online || now-last.time>10*minute) return {state:'stale', observed_at};
   if (last.pct<=reserve) return {state:'low', observed_at};
-  // This firmware does not report USB state. A plateau at full voltage or an
-  // increase is not evidence of discharge: reset the usable trend after either.
-  if (last.pct>=95) return {state:'not_discharging', observed_at};
-  const run = [last];
+  // Detect a sustained voltage drop separately from estimating the remaining runtime.
+  // USB state is unavailable, so voltage trend is evidence, not proof of power source.
+  const continuous = [last];
   for (let i=samples.length-2; i>=0; i--) {
     const current=samples[i], next=samples[i+1];
-    if (next.time-current.time>15*minute || next.mv-current.mv>=45 || current.pct>=95) break;
-    run.unshift(current);
+    if (next.time-current.time>15*minute || next.mv-current.mv>=45) break;
+    continuous.unshift(current);
   }
-  if (run.length<13 || last.time-run[0].time<60*minute) return {state:'learning', observed_at};
-  const group = Math.floor(run.length/3);
   const summarize = items=>({
     time:median(items.map(x=>x.time)), mv:median(items.map(x=>x.mv)), pct:median(items.map(x=>x.pct))
   });
-  const a=summarize(run.slice(0,group)), b=summarize(run.slice(group,-group)), c=summarize(run.slice(-group));
-  if (a.mv-c.mv<75 || a.pct-b.pct<3 || b.pct-c.pct<3) return {state:'not_discharging', observed_at};
+  const thirds = points => {
+    const group = Math.floor(points.length/3);
+    return [summarize(points.slice(0,group)), summarize(points.slice(group,-group)), summarize(points.slice(-group))];
+  };
+  let trend = null;
+  if (continuous.length>=7 && last.time-continuous[0].time>=25*minute) {
+    const [a,b,c] = thirds(continuous);
+    if (a.mv-b.mv>=5 && b.mv-c.mv>=5 && a.mv-c.mv>=20) {
+      trend = {drop_mv: Math.round(a.mv-c.mv), trend_minutes: Math.round((c.time-a.time)/minute)};
+    }
+  }
+  const unresolved = state => trend
+    ? {state:'discharging', observed_at, ...trend} : {state, observed_at};
+
+  // Keep the stricter historical requirements for time to reserve.
+  if (last.pct>=95) return unresolved('not_discharging');
+  const first = continuous.findLastIndex(p => p.pct>=95) + 1;
+  const run = continuous.slice(first);
+  if (run.length<13 || last.time-run[0].time<60*minute) return unresolved('learning');
+  const [a,b,c] = thirds(run);
+  if (a.mv-c.mv<75 || a.pct-b.pct<3 || b.pct-c.pct<3) return unresolved('not_discharging');
   const rates=[(a.pct-b.pct)*minute/(b.time-a.time),(b.pct-c.pct)*minute/(c.time-b.time)];
   const min=Math.min(...rates), max=Math.max(...rates);
-  if (min<=0 || max/min>3) return {state:'learning', observed_at};
+  if (min<=0 || max/min>3) return unresolved('learning');
   const left=last.pct-reserve;
   const min_minutes=Math.max(0,Math.floor(left/(max*1.25)/15)*15);
   const max_minutes=Math.ceil(left/(min*0.8)/15)*15;
-  if (max_minutes>24*60 || max_minutes<=min_minutes) return {state:'learning', observed_at};
+  if (max_minutes>24*60 || max_minutes<=min_minutes) return unresolved('learning');
   return {state:'estimate', observed_at, min_minutes, max_minutes};
 }
