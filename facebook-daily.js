@@ -9,6 +9,10 @@ const labels={
   vysocina:'Vysočina',ustecky:'Ústecký',jihomoravsky:'Jihomoravský',plzensky:'Plzeňský (jen ukončené)'
 };
 const types={fire:'Požáry',traffic:'Dopravní nehody',tech:'Technické pomoci',rescue:'Záchrany',hazmat:'Úniky nebezpečných látek',false_alarm:'Plané poplachy'};
+// One approved edition for the 10 December morning run (9 December's data).
+const detailedEditionDay='2026-12-09';
+const typeIcons={fire:'🔥',traffic:'🚗',tech:'🛠️',rescue:'🧑‍🚒',hazmat:'⚠️',false_alarm:'🚨',other:'•'};
+const editionTypes={tech:'Technická pomoc',rescue:'Záchrana osob a zvířat'};
 
 export function facebookDailyWindow(now=new Date()){
   const p=Object.fromEntries(localClock.formatToParts(now).map(x=>[x.type,x.value]));
@@ -37,17 +41,45 @@ function publicCity(row){
   const city=String(row.city_text||'').trim();
   return city.length>=2&&city.length<=65&&/^\p{Lu}[\p{L}\p{M} .–-]*$/u.test(city)?city:null;
 }
-function incidentSummary(row){
+function incidentSummary(row,detailed=false){
   const kind=publishedType(row);
   const title=String(row.title||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
-  if(kind==='tech'&&/odstraneni stromu|spadly strom/.test(title))return 'Odstranění stromu z komunikace';
+  if(kind==='tech'&&/odstraneni stromu|spadly strom/.test(title)){
+    return detailed&&!/komunikac|silnic/.test(title)?'Odstranění stromu':'Odstranění stromu z komunikace';
+  }
+  if(detailed&&kind==='tech'&&/uzavreni hlavniho privodu vody/.test(title))return 'Uzavření hlavního přívodu vody';
+  if(detailed&&kind==='traffic'&&/\bdn 2 oa\b|\bstret dvou osobnich/.test(title))return 'Nehoda dvou osobních aut';
   if(kind==='hazmat'&&/provoznich kapalin/.test(title))return 'Likvidace uniklých provozních kapalin';
   if(kind==='fire'){
+    if(detailed&&/sazi v komine/.test(title))return 'Požár sazí v komíně';
+    if(detailed&&/pozar\s*[-–]\s*skladka\b/.test(title))return 'Požár skládky';
     if(/kompost/.test(title))return 'Požár kompostu';
     if(/prumyslove objekt/.test(title))return 'Požár průmyslového objektu';
     if(/nizke budovy/.test(title))return 'Požár nízké budovy';
   }
   return singleTypes[kind]||null;
+}
+function recurringPlaces(incidents){
+  const places=new Map();
+  for(const row of incidents.values()){
+    const city=publicCity(row);
+    if(!city||row.source==='praha')continue;
+    const key=`${row.source}:${String(row.district_text||'').trim().toLowerCase()}:${city.toLowerCase()}`;
+    const place=places.get(key)||{city,rows:[]};
+    place.rows.push(row);
+    places.set(key,place);
+  }
+  return [...places.values()].filter(p=>p.rows.length>=3)
+    .sort((a,b)=>b.rows.length-a.rows.length||a.city.localeCompare(b.city,'cs'))
+    .slice(0,2).map(p=>{
+      const specifics=[...new Set(p.rows.map(r=>incidentSummary(r,true))
+        .filter((s,i)=>s&&s!==singleTypes[publishedType(p.rows[i])]))].slice(0,2);
+      const kind=publishedType(p.rows[0]);
+      const fallback=p.rows.every(r=>publishedType(r)===kind)&&Object.hasOwn(types,kind)
+        ? ` (${(editionTypes[kind]||types[kind]).toLocaleLowerCase('cs')})` : '';
+      return `• ${p.city}: ${p.rows.length} ${p.rows.length<=4?'zásahy':'zásahů'}`
+        +(specifics.length ? `, například ${specifics.map(s=>s.toLocaleLowerCase('cs')).join(' a ')}.` : fallback+'.');
+    });
 }
 const gradeName=level=>({2:'II. stupeň poplachu',3:'III. stupeň poplachu',4:'zvláštní stupeň poplachu'})[level];
 
@@ -124,22 +156,44 @@ export function formatFacebookDaily(day,rows,{baseline=null,alarms=new Map()}={}
   }
   const date=new Date(day+'T00:00:00Z');
   const top=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
-  const lines=[
+  const regionCounts=[...regions].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const detailed=day===detailedEditionDay;
+  const lines=detailed?[
+    `🚒 FireWatch CZ | Denní souhrn zásahů • ${localDayName.format(date)} ${displayDay.format(date)}`,
+    `Evidované zásahy: ${incidents.size}`,
+    '📊 Přehled podle typu\n'+top.map(([key,n])=>`${typeIcons[key]} ${editionTypes[key]||types[key]||'Ostatní události'}: ${n}`).join('\n'),
+    '🗺️ Přehled podle krajů\n'+regionCounts
+      .map(([key,n])=>key==='plzensky'?`• Plzeňský: ${n} (jen ukončené zásahy)`:`• ${labels[key]}: ${n}`).join('\n')
+  ]:[
     `🚒 FireWatch CZ | Přehled zásahů • ${localDayName.format(date)} ${displayDay.format(date)}`,
     `Evidované zásahy: ${incidents.size}\n`+top.map(([key,n])=>`${types[key]||'Ostatní události'}: ${n}`).join(' · '),
-    '📍 Podle krajů\n'+[...regions].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+    '📍 Podle krajů\n'+regionCounts
       .map(([key,n])=>`${labels[key]}: ${n}`).join(' · ')
   ];
-  const highlight=dailyHighlight(day,incidents,top,baseline);
-  if(highlight)lines.push('🔎 Co z čísel vyčnívá\n'+highlight);
+  const [first,second]=top;
+  const highlight=detailed&&incidents.size>=12&&first&&second&&second[1]>=3&&
+      Object.hasOwn(types,first[0])&&Object.hasOwn(types,second[0])
+    ? `Dvě nejčastější kategorie: ${(editionTypes[first[0]]||types[first[0]]).toLocaleLowerCase('cs')} a ${(editionTypes[second[0]]||types[second[0]]).toLocaleLowerCase('cs')}. Dohromady ${first[1]+second[1]} z ${incidents.size} evidovaných zásahů.`
+    : dailyHighlight(day,incidents,top,baseline);
+  if(highlight){
+    if(detailed)lines[1]+='\n'+highlight;
+    else lines.push('🔎 Co z čísel vyčnívá\n'+highlight);
+  }
+  if(detailed){
+    const places=recurringPlaces(incidents);
+    if(places.length)lines.push('📍 Kde se vyjíždělo opakovaně\n'+places.join('\n'));
+  }
   const examples=[],seen=new Set();
   const preference={fire:0,hazmat:1,tech:2,traffic:3};
   const picks=[...incidents.values()].filter(r=>publicCity(r)&&Object.hasOwn(preference,publishedType(r)))
     .sort((a,b)=>Number(b.verified_alarm_level||0)-Number(a.verified_alarm_level||0)||
-      preference[publishedType(a)]-preference[publishedType(b)]||String(b.event_day||'').localeCompare(String(a.event_day||'')));
+      preference[publishedType(a)]-preference[publishedType(b)]||
+      Number(detailed&&incidentSummary(b,true)!==singleTypes[publishedType(b)])-
+      Number(detailed&&incidentSummary(a,true)!==singleTypes[publishedType(a)])||
+      String(b.event_day||'').localeCompare(String(a.event_day||'')));
   const exampleKinds=new Set();
   function addExample(row) {
-    const summary=incidentSummary(row),city=publicCity(row);
+    const summary=incidentSummary(row,detailed),city=publicCity(row);
     const key=summary+'|'+city;
     if(!summary||seen.has(key)||examples.length>=4)return;
     seen.add(key);
@@ -149,6 +203,7 @@ export function formatFacebookDaily(day,rows,{baseline=null,alarms=new Map()}={}
   // Verified major incidents first, then one example per represented type
   // before spending the remaining spaces on additional examples of a type.
   for(const row of picks)if(gradeName(row.verified_alarm_level))addExample(row);
+  if(detailed)for(const row of picks)if(incidentSummary(row,true)!==singleTypes[publishedType(row)])addExample(row);
   for(const row of picks)if(!exampleKinds.has(publishedType(row)))addExample(row);
   for(const row of picks)addExample(row);
   if(examples.length)lines.push('🔥 Z výjezdů dne\n'+examples.join('\n'));
@@ -227,7 +282,7 @@ export async function readFacebookDailyRows(pool,day,today){
   // explicit start, the source report time or the first observation instead.
   const result=await pool.query(`
     WITH dated AS (
-      SELECT id,source,source_kind,event_type,is_jpo_event,city_text,subtype,title,
+      SELECT id,source,source_kind,event_type,is_jpo_event,city_text,district_text,subtype,title,
         verified_alarm_level,is_closed,closure_inferred,manual_status_override,normalized_status,reconciliation_error,
         last_seen_at,esp_observed_at,
         ${eventDaySQL} AS event_day
@@ -235,7 +290,7 @@ export async function readFacebookDailyRows(pool,day,today){
       WHERE is_jpo_event IS DISTINCT FROM false
         AND source_kind IS DISTINCT FROM 'manual'
     )
-    SELECT id,source,source_kind,event_type,is_jpo_event,city_text,subtype,title,
+    SELECT id,source,source_kind,event_type,is_jpo_event,city_text,district_text,subtype,title,
       verified_alarm_level,event_day::text,(event_day<$1::date) AS carryover
     FROM dated
     WHERE event_day BETWEEN $1::date AND ($2::date-1)
