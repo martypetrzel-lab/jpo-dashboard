@@ -213,6 +213,7 @@ export function formatFacebookDaily(day,rows,{baseline=null,alarms=new Map()}={}
       '\nTyto zásahy nejsou v počtu nových výjezdů za uvedený den.');
   }
   lines.push('Jde o záznamy ve FireWatchi, nikoli o úplný součet výjezdů HZS. Pokrytí se liší podle kraje.',
+    'Chceš vyzkoušet FireWatch CZ na Androidu? Napiš nám soukromou zprávu.',
     `https://firewatchcz.cz/?view=events&day=custom&from=${day}&to=${day}`);
   return lines.join('\n\n');
 }
