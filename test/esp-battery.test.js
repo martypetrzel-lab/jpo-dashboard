@@ -24,7 +24,7 @@ test('only a steady, recent loss produces a range down to the reserve',()=>{
   assert.equal(estimateEspBattery(samples,{online:false,now}).state,'stale');
   assert.equal(estimateEspBattery(samples,{online:true,now:now+11*minute}).state,'stale');
   assert.equal(estimateEspBattery(samples.map(r=>({...r,battery_mv:3960,battery_percent:72})),{online:true,now}).state,'not_discharging');
-  assert.equal(estimateEspBattery(samples.map((r,i)=>({...r,battery_mv:3750+6*i,battery_percent:40+i})),{online:true,now}).state,'not_discharging');
+  assert.equal(estimateEspBattery(samples.map((r,i)=>({...r,battery_mv:3750+6*i,battery_percent:40+i})),{online:true,now}).state,'voltage_rising');
   assert.equal(estimateEspBattery([...samples.slice(0,-1),{...samples.at(-1),battery_mv:4120,battery_percent:92}],{online:true,now}).state,'learning');
   assert.equal(estimateEspBattery([...samples.slice(0,-1),{...samples.at(-1),battery_mv:4200,battery_percent:100}],{online:true,now}).state,'not_discharging');
   assert.equal(estimateEspBattery([{...samples.at(-1),battery_mv:3500,battery_percent:5}],{online:true,now}).state,'low');
@@ -42,6 +42,25 @@ test('a modest persistent voltage drop is visible without an ETA',()=>{
   assert.equal(estimateEspBattery(slow.map((r,i)=>({...r,battery_mv:4100+i%2*4})),options).state,'not_discharging');
   assert.equal(estimateEspBattery([...slow.slice(0,-1),{...slow.at(-1),battery_mv:4220}],options).state,'not_discharging');
   assert.equal(estimateEspBattery(slow.slice(-6),options).state,'not_discharging');
+});
+
+test('a charging trend pauses discharge ETA and requires fresh discharge samples afterwards',()=>{
+  const now=Date.now(), options={now,online:true};
+  const trace=(voltages)=>recent(voltages.length,now).map((r,i)=>({...r,
+    battery_mv:voltages[i],battery_percent:Math.round((voltages[i]-3500)/8)
+  }));
+  const falling=Array.from({length:18},(_,i)=>4090-9*i);
+  const rising=Array.from({length:7},(_,i)=>3937+8*i);
+  const up=estimateEspBattery(trace([...falling,...rising]),options);
+  assert.equal(up.state,'voltage_rising');
+  assert.equal(up.rise_mv,40);
+  assert.equal(up.min_minutes,undefined);
+  const after=[...falling,...rising,3976,3967,3958];
+  assert.notEqual(estimateEspBattery(trace(after),options).state,'estimate');
+  assert.notEqual(estimateEspBattery(trace(after),options).state,'voltage_rising');
+  const fresh=Array.from({length:16},(_,i)=>3977-9*i);
+  assert.equal(estimateEspBattery(trace([...falling,...rising,...fresh]),options).state,'estimate');
+  assert.equal(estimateEspBattery(trace([3800,3800,3800,3800,3800,3800,3900]),options).state,'learning');
 });
 
 test('ESP ingest samples in bounded slots and only administrators get the forecast',async t=>{
@@ -95,6 +114,7 @@ test('admin card renders a range, learning or stale state without a fake zero',(
   assert.match(context.batteryRuntimeLabel({state:'learning'}),/sbírám/);
   assert.match(context.batteryRuntimeLabel({state:'stale'}),/chybí/);
   assert.match(context.batteryRuntimeLabel({state:'discharging',drop_mv:24,trend_minutes:60}),/24 mV za 1 h/);
+  assert.match(context.batteryRuntimeLabel({state:'voltage_rising',rise_mv:40,trend_minutes:25}),/40 mV za 25 min.*Pravděpodobně se nabíjí/);
   assert.match(context.batteryRuntimeLabel({state:'estimate',min_minutes:null,max_minutes:null}),/čekám/);
   const html=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
   assert.match(html,/id="adminModal"[\s\S]*id="espBatteryRuntime"/);

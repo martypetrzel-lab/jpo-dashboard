@@ -4716,6 +4716,12 @@ function batteryRuntimeLabel(runtime) {
     case "stale": return "Výdrž: chybí čerstvé měření.";
     case "low": return "Nízká baterie: brzy připoj napájení.";
     case "learning": return "Výdrž: sbírám průběh vybíjení.";
+    case "voltage_rising": {
+      const rise = runtime.rise_mv, minutes = runtime.trend_minutes;
+      return Number.isInteger(rise) && rise > 0 && Number.isInteger(minutes) && minutes > 0
+        ? `Napětí stoupá o ${rise} mV za ${duration(minutes)}. Pravděpodobně se nabíjí.`
+        : "Napětí stoupá. Pravděpodobně se nabíjí.";
+    }
     case "discharging": {
       const drop = runtime.drop_mv, minutes = runtime.trend_minutes;
       return Number.isInteger(drop) && drop > 0 && Number.isInteger(minutes) && minutes > 0
