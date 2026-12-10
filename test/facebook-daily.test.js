@@ -155,3 +155,14 @@ test('only the approved 10 December edition uses the detailed layout and grounde
   assert.doesNotMatch(formatFacebookDaily(d,rows),/Kde se vyjíždělo|Přehled podle typu/);
  }
 });
+
+test('morning summaries invite Android testers privately without publishing an install link',()=>{
+ const invite='Chceš vyzkoušet FireWatch CZ na Androidu? Napiš nám soukromou zprávu.';
+ for(const d of ['2026-12-09','2026-12-10','2026-12-11']){
+  const text=formatFacebookDaily(d,[incident]);
+  assert.equal(text.split(invite).length,2);
+  assert.doesNotMatch(text,/play\.google\.com|internaltest/);
+  assert.ok(text.endsWith('https://firewatchcz.cz/?view=events&day=custom&from='+d+'&to='+d));
+ }
+ assert.equal(formatFacebookDaily('2026-12-10',[]),null);
+});
