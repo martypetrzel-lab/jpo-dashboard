@@ -20,15 +20,6 @@ export function estimateEspBattery(rows, {now=Date.now(), online=false}={}) {
   if (!last) return {state:'no_samples'};
   const observed_at = new Date(last.time).toISOString();
   if (!online || now-last.time>10*minute) return {state:'stale', observed_at};
-  if (last.pct<=reserve) return {state:'low', observed_at};
-  // Detect a sustained voltage drop separately from estimating the remaining runtime.
-  // USB state is unavailable, so voltage trend is evidence, not proof of power source.
-  const continuous = [last];
-  for (let i=samples.length-2; i>=0; i--) {
-    const current=samples[i], next=samples[i+1];
-    if (next.time-current.time>15*minute || next.mv-current.mv>=45) break;
-    continuous.unshift(current);
-  }
   const summarize = items=>({
     time:median(items.map(x=>x.time)), mv:median(items.map(x=>x.mv)), pct:median(items.map(x=>x.pct))
   });
@@ -36,6 +27,29 @@ export function estimateEspBattery(rows, {now=Date.now(), online=false}={}) {
     const group = Math.floor(points.length/3);
     return [summarize(points.slice(0,group)), summarize(points.slice(group,-group)), summarize(points.slice(-group))];
   };
+  // The Heltec supplies voltage, not USB/charger state. A sustained rise is
+  // consistent with charging; a single jump or a flat battery is not proof.
+  let lastRise = -1;
+  for (let i=6;i<samples.length;i++) {
+    const window=samples.slice(i-6,i+1);
+    const span=window.at(-1).time-window[0].time;
+    if(span<25*minute || span>75*minute || window.some((p,j)=>j>0 &&
+      (p.time-window[j-1].time>15*minute || Math.abs(p.mv-window[j-1].mv)>=45))) continue;
+    const [a,b,c]=thirds(window);
+    if(b.mv-a.mv>=5 && c.mv-b.mv>=5 && c.mv-a.mv>=20 && window.at(-1).mv>=c.mv) {
+      lastRise=i;
+      if(i===samples.length-1) return {state:'voltage_rising',observed_at,
+        rise_mv:Math.round(c.mv-a.mv),trend_minutes:Math.round((c.time-a.time)/minute)};
+    }
+  }
+  if (last.pct<=reserve) return {state:'low', observed_at};
+  // Keep the new discharge segment separate from the previous charge/discharge.
+  const continuous = [last];
+  for (let i=samples.length-2; i>=Math.max(0,lastRise); i--) {
+    const current=samples[i], next=samples[i+1];
+    if (next.time-current.time>15*minute || next.mv-current.mv>=45) break;
+    continuous.unshift(current);
+  }
   let trend = null;
   if (continuous.length>=7 && last.time-continuous[0].time>=25*minute) {
     const [a,b,c] = thirds(continuous);
