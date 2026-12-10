@@ -1,3 +1,4 @@
+import { startAndroidPush } from './android-push/sender.js';
 import { estimateEspBattery } from "./esp-battery.js";
 import { selectDispatchPlan } from "./dispatch-plan.js";
 import { makeEspRoadTraffic } from "./road-traffic.js";
@@ -4325,6 +4326,7 @@ export async function startServer() {
   geocodeJobsActive=true;
 await initDbWithRetry();
 await ensureInitialAdmin();
+const androidPushTimer=startAndroidPush(pool);
 const geocodeRetryIds=await getCentralGeocodeRetryIds(30);
 for(const id of geocodeRetryIds)geocodeJobs.enqueue(id);
 if(geocodeRetryIds.length)console.info('[geocode]',JSON.stringify({queued_current_central:geocodeRetryIds.length}));
@@ -4441,6 +4443,7 @@ async function shutdown(signal) {
   clearInterval(activityInferenceTimer);
   clearInterval(reportsTimer);
   if(facebookTimer)clearInterval(facebookTimer);
+  if(androidPushTimer)clearInterval(androidPushTimer);
   if(editorialTimer)clearInterval(editorialTimer);
   if(hzsNewsTimer)clearInterval(hzsNewsTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
