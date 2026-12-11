@@ -1,0 +1,27 @@
+// Reviewed, dated editorial notices. These are not dispatches or HZS feed items.
+const officialHZS='https://x.com/hasici_cr/status/2131084439685865837';
+const officialMV='https://x.com/vnitro/status/2131070952754594290';
+const conference='https://ct24.ceskatelevize.cz/clanek/domaci/weby-resortu-vnitra-po-kyberutoku-stale-nefunguji-lide-si-nevyridi-prukazy-380392';
+const notices=[{
+  id:'kyberutok-vnitro-2026-12-11',
+  sourceKind:'firewatch_notice',
+  kind:'notice',
+  source_label:'Redakce FireWatch CZ',
+  source_published_at:'2026-12-11T11:44:00Z',
+  tickerUntil:'2026-12-11T23:00:00Z',
+  title:'Kyberútok na resort vnitra: weby měly výpadky, tísňové linky fungovaly',
+  tickerText:'Kyberútok na resort vnitra: podle HZS nebyly linky 150 a 112 omezeny',
+  summary:[
+    'Ministerstvo vnitra 10. prosince oznámilo kybernetický útok a preventivně odpojilo část svých systémů. Mezi nedostupnými veřejnými weby byly i stránky policie a hasičů.',
+    'HZS ČR uvedl, že incident neomezil linky 150 a 112. Podle mluvčí HZS zůstaly funkční i systémy operačního řízení.',
+    'Na páteční tiskové konferenci vnitro oznámilo postupné obnovování služeb. Základní registry a Národní identitní autorita byly znovu spuštěny; ne všechny agendy byly obnovené.',
+    'Při kontrole 11. prosince ve 12:31 měl FireWatch zpožděný příjem dat z Ústeckého kraje a Vysočiny. Příčinu zpoždění jednotlivých krajských přehledů nemáme potvrzenou. Zpoždění veřejných dat neznamená, že hasiči nevyjíždějí.',
+  ].join('\n'),
+  sources:[{label:'Ministerstvo vnitra: oznámení',url:officialMV},
+    {label:'HZS ČR: stav tísňových linek',url:officialHZS},
+    {label:'ČT24 / ČTK: páteční tisková konference',url:conference}],
+}];
+
+export function listFirewatchNotices(now=Date.now()) {
+  return notices.filter(row=>Date.parse(row.source_published_at)<=now);
+}

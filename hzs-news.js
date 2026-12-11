@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {parse} from 'node-html-parser';
+import {listFirewatchNotices} from './firewatch-notices.js';
 
 const origin='https://hzscr.gov.cz';
 const regions=[
@@ -221,8 +222,9 @@ export function makeHzsNews(db,{fetcher=fetch,now=Date.now}={}) {
       FROM hzs_regional_news WHERE NOT hidden AND ($1::text IS NULL OR region=$1)
         AND source_published_at>=NOW()-INTERVAL '30 days'
       ORDER BY source_published_at DESC,id LIMIT 30`,[region??null]);
-    return rows.filter(r=>hzsRegions.has(r.region)&&safePath(r.url,r.region)===r.url)
+    const regional=rows.filter(r=>hzsRegions.has(r.region)&&safePath(r.url,r.region)===r.url)
       .map(r=>({...r,source_label:'HZS · '+hzsRegions.get(r.region).label}));
+    return region ? regional : [...listFirewatchNotices(now()), ...regional];
   }
   async function hide(id){
     if(!/^[a-f0-9]{32}$/.test(id))return false;
