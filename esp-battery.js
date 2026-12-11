@@ -50,29 +50,45 @@ export function estimateEspBattery(rows, {now=Date.now(), online=false}={}) {
     if (next.time-current.time>15*minute || next.mv-current.mv>=45) break;
     continuous.unshift(current);
   }
-  let trend = null;
-  if (continuous.length>=7 && last.time-continuous[0].time>=25*minute) {
-    const [a,b,c] = thirds(continuous);
-    if (a.mv-b.mv>=5 && b.mv-c.mv>=5 && a.mv-c.mv>=20) {
-      trend = {drop_mv: Math.round(a.mv-c.mv), trend_minutes: Math.round((c.time-a.time)/minute)};
-    }
-  }
+  const detectDrop = points => {
+    if (points.length < 7 || last.time-points[0].time < 25*minute) return null;
+    const [a,b,c] = thirds(points);
+    if (a.mv-b.mv < 5 || b.mv-c.mv < 5 || a.mv-c.mv < 20) return null;
+    return {drop_mv: Math.round(a.mv-c.mv), trend_minutes: Math.round((c.time-a.time)/minute)};
+  };
+  const lastHalfHour = continuous.filter(p => p.time >= last.time-35*minute);
+  // A shorter window can reveal discharge hidden by an earlier plateau.
+  // Require an ongoing drop, not an old drop followed by another plateau or rise.
+  const recentDrop = detectDrop(lastHalfHour);
+  const recentFalling = recentDrop && last.mv <= summarize(lastHalfHour.slice(-3)).mv + 8;
+  const trend = detectDrop(continuous) || (recentFalling ? recentDrop : null);
   const unresolved = state => trend
     ? {state:'discharging', observed_at, ...trend} : {state, observed_at};
 
-  // Keep the stricter historical requirements for time to reserve.
   if (last.pct>=95) return unresolved('not_discharging');
   const first = continuous.findLastIndex(p => p.pct>=95) + 1;
   const run = continuous.slice(first);
-  if (run.length<13 || last.time-run[0].time<60*minute) return unresolved('learning');
-  const [a,b,c] = thirds(run);
-  if (a.mv-c.mv<75 || a.pct-b.pct<3 || b.pct-c.pct<3) return unresolved('not_discharging');
-  const rates=[(a.pct-b.pct)*minute/(b.time-a.time),(b.pct-c.pct)*minute/(c.time-b.time)];
-  const min=Math.min(...rates), max=Math.max(...rates);
-  if (min<=0 || max/min>3) return unresolved('learning');
-  const left=last.pct-reserve;
-  const min_minutes=Math.max(0,Math.floor(left/(max*1.25)/15)*15);
-  const max_minutes=Math.ceil(left/(min*0.8)/15)*15;
-  if (max_minutes>24*60 || max_minutes<=min_minutes) return unresolved('learning');
-  return {state:'estimate', observed_at, min_minutes, max_minutes};
+  const forecast = points => {
+    if (points.length<13 || last.time-points[0].time<60*minute) return 'learning';
+    const [a,b,c] = thirds(points);
+    if (a.mv-c.mv<75 || a.pct-b.pct<3 || b.pct-c.pct<3) return 'not_discharging';
+    const rates=[(a.pct-b.pct)*minute/(b.time-a.time),(b.pct-c.pct)*minute/(c.time-b.time)];
+    const min=Math.min(...rates), max=Math.max(...rates);
+    if (min<=0 || max/min>3) return 'learning';
+    const left=last.pct-reserve;
+    const min_minutes=Math.max(0,Math.floor(left/(max*1.25)/15)*15);
+    const max_minutes=Math.ceil(left/(min*0.8)/15)*15;
+    if (max_minutes>24*60 || max_minutes<=min_minutes) return 'learning';
+    return {state:'estimate', observed_at, min_minutes, max_minutes};
+  };
+  const base = forecast(run);
+  if (typeof base !== 'string') return base;
+  if (recentFalling) {
+    for (let i=1; i<=run.length-13 && last.time-run[i].time>=60*minute; i++) {
+      if (last.time-run[i].time>120*minute) continue;
+      const recentEstimate=forecast(run.slice(i));
+      if (typeof recentEstimate !== 'string') return recentEstimate;
+    }
+  }
+  return unresolved(base);
 }
