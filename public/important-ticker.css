@@ -1,0 +1,34 @@
+.importantTicker[hidden] {display:none;}
+.importantTicker {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:8px;min-width:0;padding:4px clamp(8px,2vw,24px);
+  background:#132237;color:#f4f7ff;border-block:1px solid #314765;font-size:13px;
+}
+.importantTickerLabel {font-weight:750;color:#ffe1a3;white-space:nowrap;}
+.importantTickerLabel::before {content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:100%;background:#ffbf5d;vertical-align:2px;}
+.importantTickerViewport {min-width:0;overflow:hidden;container-type:inline-size;}
+.importantTickerTrack {
+  display:flex;width:max-content;
+  animation:fwImportantTickerSlide var(--fw-ticker-duration,35s) linear infinite;
+}
+.importantTickerList {display:flex;flex:0 0 auto;align-items:center;gap:24px;margin:0;padding:0 24px 0 2px;list-style:none;min-width:100cqw;box-sizing:border-box;}
+.importantTickerLink {display:inline-flex;align-items:center;gap:8px;padding:8px 0;color:inherit;text-decoration:none;white-space:nowrap;}
+a.importantTickerLink:hover,a.importantTickerLink:focus-visible {text-decoration:underline;text-underline-offset:3px;}
+.importantTickerTag {color:#b4d7ff;font-size:.88em;font-weight:720;}
+.importantTickerPause {position:relative;min-width:40px;min-height:40px;border:1px solid #526584;border-radius:7px;background:#1a2c46;color:inherit;font:inherit;cursor:pointer;}
+.importantTickerPause:focus-visible,a.importantTickerLink:focus-visible {outline:2px solid #ffe1a3;outline-offset:1px;}
+@keyframes fwImportantTickerSlide {from {transform:translateX(0);} to {transform:translateX(-50%);}}
+@media (hover:hover) {.importantTickerViewport:hover .importantTickerTrack {animation-play-state:paused;}}
+.importantTicker[data-paused="true"] .importantTickerViewport,.importantTickerViewport:focus-within {overflow-x:auto;}
+.importantTicker[data-paused="true"] .importantTickerTrack,.importantTickerViewport:focus-within .importantTickerTrack {animation:none;}
+.importantTicker[data-paused="true"] #importantTickerCopies,.importantTickerViewport:focus-within #importantTickerCopies {display:none;}
+@media (prefers-reduced-motion:reduce) {
+  .importantTicker {grid-template-columns:auto minmax(0,1fr);}
+  .importantTickerViewport {overflow-x:auto;}
+  .importantTickerTrack {animation:none;}
+  #importantTickerCopies,.importantTickerPause {display:none;}
+}
+@media (max-width:480px) {
+  .importantTicker {gap:6px;font-size:12px;}
+  .importantTickerLabel::before {display:none;}
+}

@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="interface.css?v=hzs-news-cards-1" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="responsive.css?v=admin-sections-1" />
+  <link rel="stylesheet" href="/important-ticker.css?v=1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -64,6 +65,16 @@
       <button type="button" class="btn supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
       <button type="button" class="btn adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
     </nav>
+    <section id="importantTicker" class="importantTicker" aria-label="Důležité informace" hidden>
+      <span class="importantTickerLabel">Důležité</span>
+      <div class="importantTickerViewport">
+        <div class="importantTickerTrack">
+          <ul id="importantTickerItems" class="importantTickerList"></ul>
+          <ul id="importantTickerCopies" class="importantTickerList" aria-hidden="true"></ul>
+        </div>
+      </div>
+      <button id="importantTickerPause" class="importantTickerPause" type="button" aria-label="Pozastavit posun důležitých informací" aria-pressed="false"><span aria-hidden="true">Ⅱ</span></button>
+    </section>
 <header class="topbar">
     <div class="title titleLogo">
       <span class="topbarLabel">VEŘEJNÝ PŘEHLED <span>/ ČESKÁ REPUBLIKA</span></span>
@@ -1342,8 +1353,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-area-reference-1"></script>
-  <script src="dispatch-stories.js?v=hzs-news-cards-1"></script>
+  <script src="dispatch-stories.js?v=firewatch-notices-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
+  <script type="module" src="/important-ticker.js?v=1"></script>
   <script src="live-tab.js?v=1"></script>
   <script src="app.js?v=esp-battery-charge-trend-1"></script>
 

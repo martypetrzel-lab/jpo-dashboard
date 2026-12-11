@@ -6,10 +6,10 @@ import {runInNewContext} from 'node:vm';
 test('editorial controls become visible for the confirmed admin role and hide again on logout',()=>{
   const read=file=>readFileSync(new URL('../public/'+file,import.meta.url),'utf8');
   assert.match(read('index.html'),/<details class="reportAuthorControls" id="dispatchStoryAdmin" hidden>/);
-  assert.match(read('index.html'),/dispatch-stories\.js\?v=hzs-news-cards-1/);
+  assert.match(read('index.html'),/dispatch-stories\.js\?v=firewatch-notices-1/);
   const admin={hidden:true,open:false,addEventListener(){}};
   const queue={child:'draft',replaceChildren(){this.child=null;}};
-  const context={window:{},Intl,document:{getElementById(id){
+  const context={window:{},Intl,URLSearchParams,location:{search:""},document:{getElementById(id){
     if(id==='dispatchStoryAdmin')return admin;
     if(id==='dispatchStoryQueue')return queue;
     if(id.startsWith('hzs'))return null;
