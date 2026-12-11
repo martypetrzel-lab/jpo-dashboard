@@ -63,6 +63,25 @@ test('a charging trend pauses discharge ETA and requires fresh discharge samples
   assert.equal(estimateEspBattery(trace([3800,3800,3800,3800,3800,3800,3900]),options).state,'learning');
 });
 
+test('a fresh discharge can be estimated after an older plateau',()=>{
+  const now=Date.now(), options={now,online:true};
+  const trace=vs=>recent(vs.length,now).map((r,i)=>({...r,
+    battery_mv:vs[i],battery_percent:Math.round(25+(vs[i]-3700)/8)
+  }));
+  const earlier=Array(35).fill(3820);
+  const fall=Array.from({length:13},(_,i)=>3820-i*10);
+  const steady=estimateEspBattery(trace([...earlier,...fall]),options);
+  assert.equal(steady.state,'estimate');
+  assert.ok(steady.min_minutes>0 && steady.max_minutes>steady.min_minutes);
+  assert.notEqual(estimateEspBattery(trace([...earlier,...fall,...Array(9).fill(3700)]),options).state,'estimate');
+  assert.notEqual(estimateEspBattery(trace([...earlier,...fall,3720]),options).state,'estimate');
+  const short=estimateEspBattery(trace([...earlier,...fall.slice(0,8)]),options);
+  assert.equal(short.state,'discharging');
+  const afterGap=trace([...earlier,...fall]);
+  for(let i=0;i<afterGap.length-7;i++) afterGap[i].observed_at=new Date(afterGap[i].observed_at.getTime()-20*minute);
+  assert.notEqual(estimateEspBattery(afterGap,options).state,'estimate');
+});
+
 test('ESP ingest samples in bounded slots and only administrators get the forecast',async t=>{
   process.env.ESP_API_KEY=crypto.randomUUID();
   const db=await createTestDatabase();
