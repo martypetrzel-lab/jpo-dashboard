@@ -58,6 +58,39 @@
   const newsDay=new Intl.DateTimeFormat('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Prague'});
   const newsTime=new Intl.DateTimeFormat('cs-CZ',{hour:'numeric',minute:'2-digit',timeZone:'Europe/Prague'});
   let hzsSequence=0,hzsRows=[],hzsCount=0;
+  const initialNotice=new URLSearchParams(location.search).get('notice');
+  let noticeSection=null, noticeAnchorUsed=false;
+  function renderNotices(rows){
+    if(!noticeSection){
+      noticeSection=el('section');
+      noticeSection.setAttribute('aria-labelledby','firewatchNoticeHeading');
+      hzsSection.before(noticeSection);
+    }
+    noticeSection.replaceChildren();
+    noticeSection.hidden=!rows.length;
+    if(!rows.length)return;
+    const heading=el('h3','Provozní informace FireWatch');
+    heading.id='firewatchNoticeHeading';
+    const grid=el('div',null,'hzsNewsGrid');
+    for(const row of rows){
+      if(!/^[a-z0-9-]+$/.test(row.id)||!Number.isFinite(Date.parse(row.source_published_at)))continue;
+      const card=el('article',null,'hzsNewsCard');
+      card.id='notice-'+row.id;
+      card.append(el('div',row.source_label,'hzsNewsTags'),el('h4',row.title,'hzsNewsTitle'),
+        el('p','Stav ověřen '+dates(row.source_published_at),'hint'));
+      for(const line of String(row.summary).split('\n'))if(line)card.append(el('p',line,'hzsNewsIntro'));
+      const footer=el('div',null,'hzsNewsFooter');
+      for(const source of row.sources||[]){
+        try{if(new URL(source.url).protocol==='https:')footer.append(link(source.url,source.label+' ↗',true));}catch{}
+      }
+      card.append(footer);grid.append(card);
+    }
+    noticeSection.append(heading,grid);
+    if(!noticeAnchorUsed && initialNotice){
+      const target=document.getElementById('notice-'+initialNotice);
+      if(target){noticeAnchorUsed=true;target.scrollIntoView();}
+    }
+  }
   function showHzsCount(){
     hzsStatus.textContent=hzsCount?'Zobrazené zprávy: '+hzsCount:'Pro tento výběr zatím nemáme žádnou zprávu.';
   }
@@ -116,7 +149,8 @@
       if(hzsRegion.options.length===1)for(const r of data.regions){
         const option=el('option',r.label);option.value=r.id;hzsRegion.append(option);
       }
-      hzsRows=data.items;renderHzsNews();
+      if(!hzsRegion.value)renderNotices(data.items.filter(r=>r.sourceKind==='firewatch_notice'));
+      hzsRows=data.items.filter(r=>r.sourceKind!=='firewatch_notice');renderHzsNews();
       showHzsCount();
     }catch{if(seq===hzsSequence)hzsStatus.textContent='Zprávy HZS se nepodařilo obnovit.';}
   }
