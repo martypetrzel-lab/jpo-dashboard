@@ -20,6 +20,23 @@ const notices=[{
   sources:[{label:'Ministerstvo vnitra: oznámení',url:officialMV},
     {label:'HZS ČR: stav tísňových linek',url:officialHZS},
     {label:'ČT24 / ČTK: páteční tisková konference',url:conference}],
+},{
+  id:'rescuenavigator-odstavka-2026-12-11',
+  sourceKind:'firewatch_notice',
+  kind:'notice',
+  source_label:'Redakce FireWatch CZ',
+  source_published_at:'2026-12-11T14:50:00Z',
+  tickerUntil:'2026-12-12T23:00:00Z',
+  title:'RescueNavigator je preventivně mimo provoz',
+  tickerText:'RescueNavigator: preventivní odstávka, podle provozovatele aplikace nebyla napadena',
+  summary:[
+    'Provozovatel RescueNavigatoru aplikaci v souvislosti s incidentem v resortu vnitra preventivně odpojil kvůli bezpečnostním kontrolám. Podle jeho vyjádření samotná aplikace napadena nebyla.',
+    'Přesný čas obnovení provozu zatím nebyl potvrzen.',
+  ].join('\n'),
+  sources:[
+    {label:'RescueNavigator: vyjádření provozovatele',url:'https://www.facebook.com/rescuenavigator/posts/pfbid02SRZoWLgQi749LDQYWQnGCZxqputvSAjYWrnozEdFEJ7sv8CkNRWJox3qs5nVUV9Hl'},
+    {label:'Novinky: potvrzení preventivní odstávky',url:'https://www.novinky.cz/clanek/domaci-vnitro-podle-metnara-odhalilo-kyberutok-vcas-40613351'},
+  ],
 }];
 
 export function listFirewatchNotices(now=Date.now()) {
