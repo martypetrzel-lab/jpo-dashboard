@@ -26,3 +26,15 @@ test('RescueNavigator is a distinct, expiring operational ticker notice',()=>{
   assert.match(find(now).href,/notice=rescuenavigator-odstavka-2026-12-11$/);
   assert.equal(find(Date.parse('2026-12-12T23:00:00Z')),undefined);
 });
+
+test('RescueNavigator login recovery appears only in its own ticker window',()=>{
+  const start=Date.parse('2026-12-13T09:27:00Z');
+  const end=Date.parse('2026-12-14T23:00:00Z');
+  const ticker=time=>selectImportantTicker(listFirewatchNotices(time),[],time)
+    .filter(row=>row.key.startsWith('notice:rescuenavigator'));
+  assert.equal(ticker(start-1).length,0);
+  assert.equal(ticker(start).length,1);
+  assert.match(ticker(start)[0].title,/přihlašování opět funkční/);
+  assert.match(ticker(start)[0].href,/notice=rescuenavigator-prihlaseni-2026-12-13$/);
+  assert.equal(ticker(end).length,0);
+});
