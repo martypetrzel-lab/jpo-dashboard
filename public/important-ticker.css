@@ -19,9 +19,10 @@ a.importantTickerLink:hover,a.importantTickerLink:focus-visible {text-decoration
 .importantTickerPause:focus-visible,a.importantTickerLink:focus-visible {outline:2px solid #ffe1a3;outline-offset:1px;}
 @keyframes fwImportantTickerSlide {from {transform:translateX(0);} to {transform:translateX(-50%);}}
 @media (hover:hover) {.importantTickerViewport:hover .importantTickerTrack {animation-play-state:paused;}}
-.importantTicker[data-paused="true"] .importantTickerViewport,.importantTickerViewport:focus-within {overflow-x:auto;}
-.importantTicker[data-paused="true"] .importantTickerTrack,.importantTickerViewport:focus-within .importantTickerTrack {animation:none;}
-.importantTicker[data-paused="true"] #importantTickerCopies,.importantTickerViewport:focus-within #importantTickerCopies {display:none;}
+.importantTicker[data-paused="true"] .importantTickerTrack {animation-play-state:paused;}
+.importantTickerViewport:focus-within {overflow-x:auto;}
+.importantTickerViewport:focus-within .importantTickerTrack {animation:none;}
+.importantTickerViewport:focus-within #importantTickerCopies {display:none;}
 @media (prefers-reduced-motion:reduce) {
   .importantTicker {grid-template-columns:auto minmax(0,1fr);}
   .importantTickerViewport {overflow-x:auto;}

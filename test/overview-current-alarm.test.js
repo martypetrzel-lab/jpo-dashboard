@@ -10,6 +10,7 @@ function harness() {
  const nodes={
   eventsTbody:{children:[],appendChild(row){this.children.push(row);}},
   eventsMobileList:{},eventsTableCountInfo:{},majorEventsSummary:{},majorEventsList:{},
+  fwMajor:{dataset:{},label:{},querySelector(){return this.label;}},
   mapIncidentsList:{querySelectorAll:()=>[]},mapIncidentsCount:{},mapMoreIncidents:{}
  };
  const context={
@@ -39,6 +40,25 @@ test('Přehled/Výjezdy show the confirmed lower grade on desktop and mobile, bu
  }
  assert.equal(osov.alarm_level,3);
  assert.equal(osov.is_major_event,true);
+});
+test('live banner links to a current major incident and clears the target on closure',()=>{
+ const {context,nodes}=harness();
+ context.renderMajorEvents([{...osov,title:'Osov <test>'}]);
+ assert.equal(nodes.fwMajor.hidden,false);
+ assert.equal(nodes.fwMajor.dataset.eventId,osov.id);
+ assert.equal(nodes.fwMajor.label.textContent,'Osov <test> · I. stupeň');
+ context.renderMajorEvents([{...osov,is_closed:true}]);
+ assert.equal(nodes.fwMajor.hidden,true);
+ assert.equal(nodes.fwMajor.dataset.eventId,'');
+ assert.equal(nodes.fwMajor.label.textContent,'');
+});
+test('mobile incident cards render duration only for Central Bohemia',()=>{
+ const {context}=harness();
+ context.durationHtml=()=>'<time>00:05:28</time>';
+ assert.match(context.eventMobileCardHtml(osov),/<time>/);
+ for(const source of ['praha','pardubicky','vysocina']){
+  assert.doesNotMatch(context.eventMobileCardHtml({...osov,source}),/<time>/);
+ }
 });
 test('historical significant-event card and counts retain explicitly labeled recorded peak',()=>{
  const {context,nodes}=harness();

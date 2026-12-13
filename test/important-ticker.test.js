@@ -51,6 +51,11 @@ test('ticker renders links once, pauses by button, and hides when sources go emp
   assert.ok(calls.every(({options})=>options.credentials==='omit'));
   nodes.importantTickerPause.handlers.click();
   assert.equal(nodes.importantTickerPause['aria-pressed'],'true');
+  assert.equal(nodes.importantTicker.dataset.paused,'true');
+  assert.match(nodes.importantTickerPause['aria-label'],/^Spustit/);
+  nodes.importantTickerPause.handlers.click();
+  assert.equal(nodes.importantTicker.dataset.paused,'false');
+  assert.match(nodes.importantTickerPause['aria-label'],/^Pozastavit/);
   withNotice=false;
   await refresh();
   assert.equal(nodes.importantTicker.hidden,true);
