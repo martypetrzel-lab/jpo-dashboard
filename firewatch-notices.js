@@ -31,11 +31,24 @@ const notices=[{
   tickerText:'RescueNavigator: preventivní odstávka, podle provozovatele aplikace nebyla napadena',
   summary:[
     'Provozovatel RescueNavigatoru aplikaci v souvislosti s incidentem v resortu vnitra preventivně odpojil kvůli bezpečnostním kontrolám. Podle jeho vyjádření samotná aplikace napadena nebyla.',
-    'Přesný čas obnovení provozu zatím nebyl potvrzen.',
+    'V době oznámení provozovatel přesný čas obnovení neuváděl. Aktualizaci o návratu přihlašování najdete ve Zprávách ze zásahů.',
   ].join('\n'),
   sources:[
     {label:'RescueNavigator: vyjádření provozovatele',url:'https://www.facebook.com/rescuenavigator/posts/pfbid02SRZoWLgQi749LDQYWQnGCZxqputvSAjYWrnozEdFEJ7sv8CkNRWJox3qs5nVUV9Hl'},
     {label:'Novinky: potvrzení preventivní odstávky',url:'https://www.novinky.cz/clanek/domaci-vnitro-podle-metnara-odhalilo-kyberutok-vcas-40613351'},
+  ],
+},{
+  id:'rescuenavigator-prihlaseni-2026-12-13',
+  sourceKind:'firewatch_notice',
+  kind:'notice',
+  source_label:'Redakce FireWatch CZ',
+  source_published_at:'2026-12-13T09:27:00Z',
+  tickerUntil:'2026-12-14T23:00:00Z',
+  title:'RescueNavigator: přihlašování je podle provozovatele opět funkční',
+  tickerText:'RescueNavigator: podle provozovatele je přihlašování opět funkční',
+  summary:'Provozovatel RescueNavigatoru v aktualizaci pod oznámením o preventivní odstávce uvedl, že dokončil bezpečnostní kontroly a přihlašování do aplikace opět funguje. Jde o potvrzení přihlašování, nikoli o nezávislý test všech funkcí aplikace.',
+  sources:[
+    {label:'RescueNavigator pro JSDH: aktualizace v komentáři provozovatele pod oznámením',url:'https://www.facebook.com/rescuenavigator/posts/pfbid02SRZoWLgQi749LDQYWQnGCZxqputvSAjYWrnozEdFEJ7sv8CkNRWJox3qs5nVUV9Hl'},
   ],
 }];
 
