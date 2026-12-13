@@ -1,0 +1,400 @@
+/* Shared FireWatch surfaces. Preserve the visibility rules for roles and workspaces. */
+:root {
+  --fw-bg:#10141a; --fw-panel:#181d25; --fw-panel-raised:#202732;
+  --fw-text:#f3f5f8; --fw-muted:#acb7c6; --fw-line:#303844; --fw-border:var(--fw-line);
+  --fw-accent:#ff853e; --fw-active:#69deaf; --fw-radius:13px;
+  --gutter:max(clamp(14px,2.7vw,42px),calc((100vw - 1600px)/2));
+}
+
+/* Fit long source labels and align controls with the incident list. */
+body .landingPage .landingHero{padding:clamp(34px,4.7vw,74px) var(--gutter);border-radius:0!important}
+body .landingPage .landingHero .coverageLine{font-size:13px;color:var(--fw-muted);margin-top:24px}
+body .landingPage .landingHero .heroFire{left:10%;bottom:16%;opacity:.14}
+#shiftPanel{flex-direction:row;align-items:center;justify-content:flex-start}
+#shiftPanel .miniRow{justify-content:flex-start}
+#mainFilters #cityInput{border:none!important;background:transparent!important;outline-offset:3px}
+#mainFilters .fwSearch:focus-within{border-color:var(--fw-accent)}
+#mainFilters .miniInlineControl,#mainFilters .miniInlineControl select{font-weight:500;min-width:0!important}
+#activeFilterChips{min-height:0}
+#eventsTableCard .tableWrap{padding:0!important}
+#eventsTableCard .fwDuration .eventDuration{display:inline-block;white-space:nowrap;min-width:76px}
+#eventsTableCard .eventMobileTitleBlock :is(h3,p){margin:0}
+#eventsTableCard .eventMobileTitleBlock p{margin:4px 0 0;font-size:13px}
+#eventsTableCard .eventMobileMeta .fwIcon{height:14px;width:14px}
+#eventsTableCard .eventMobileTop{align-content:start}
+#eventsMobileList .eventMobileCard :is(.eventMobileMeta,.eventMobileBadges){margin-top:5px}
+#eventsTableCard .eventMobileActions{padding:0}
+body .eventDetailLine{padding:8px 11px;gap:12px}
+body .eventDetailLine b{overflow-wrap:anywhere}
+body .modalHead>div:first-child{min-width:0;flex:1}
+body .dispatchStoryEntry{border-color:#3a4655;background:#1e2631}
+body .dispatchStoryEntry[open]{border-color:#ac653e}
+body .dispatchTimeline{border-left:2px solid #67442e;margin-left:6px;padding-left:22px}
+body .dispatchTimeline li::marker{color:var(--fw-accent)}
+body .reportsList>article{border-radius:12px;border-color:var(--fw-line)}
+body .hourBars{grid-template-columns:repeat(24,minmax(22px,1fr));overflow-x:auto;padding-bottom:14px;height:228px}
+body .hourBar i{background:linear-gradient(to bottom,#ff964f,#8d472c)}
+body .hourBar b,body .hourBar{font-size:11px}
+body .reportControls,.regionCompareControls,#watchCard .btnRow{align-items:flex-end}
+body #regionComparisonCard .cardHeader,body #dispatchStoriesCard>.cardHeader{display:none}
+body:not([data-workspace=overview]):not([data-workspace=events]) .fwEngine{opacity:.52}
+@media(min-width:1251px){
+  .fwIntro{max-width:51%}
+  #workspaceContext{min-height:clamp(160px,12.5vw,184px)}
+}
+@media(max-width:900px){
+  #mainFilters:not(.isOpen) .tableHeaderControls{display:none!important}
+  #mainFilters .fwControls .tableHeaderControls .miniInlineControl:last-child{flex:0 0 70px}
+  #mainFilters .fwControls .tableHeaderControls .miniInlineControl:first-child{flex:1}
+  #mainFilters .fwControls .tableHeaderControls select{min-width:0!important;font-size:13px}
+  #mainFilters .fwControls .fwExport>div{right:0;left:auto}
+}
+@media(max-width:780px){
+  body:not([data-workspace=overview]):not([data-workspace=events]) .fwEngine{display:none}
+  #workspaceDescription{margin-bottom:12px}
+  #workspaceContext h1{font-size:clamp(25px,6.8vw,30px)}
+  #workspaceContext .fwFresh{font-size:11px}
+  #workspaceContext .fwEngine{top:64%;width:50%;right:0;opacity:.5}
+  #shiftPanel{max-width:55vw}
+  #shiftPanel .miniRow{margin:0}
+  .fwSituation summary{position:relative;padding:6px 73px 6px 0}
+  .fwSituation summary #statusPill{margin:3px 0;max-width:100%;line-height:1.4}
+  #fwRegions .eventRegionButtons{gap:16px}
+  #mainFilters .fwControls .fwExport>div{right:auto;left:0}
+  #mainFilters .fwControls .fwExport{order:4}
+  #mainFilters .fwControls .tableHeaderControls{flex-basis:100%}
+  #mainFilters .fwControls #cityInput{font-size:16px}
+  #eventsTableCard #eventsMobileList .eventMobileCard{gap:4px;padding-block:12px}
+  #fwRegions .btn[data-event-region]{font-weight:550}
+  #fwTools .btn{width:auto}
+  #eventsTableCard .eventMobileCard{scroll-margin-bottom:75px}
+}
+@media(max-width:360px){
+  #mainFilters .fwControls .fwSearch{min-width:82px;padding-inline:5px}
+  #mainFilters .fwSearch .fwIcon{display:none}
+  .fwMast #adminBtn{min-width:0}
+  #fwRegions .eventRegionButtons{gap:12px}
+  #fwRegions .btn[data-event-region]{font-size:12px}
+  #workspaceContext .fwFresh{gap:3px}
+  #shiftPanel{max-width:64vw}
+}
+body {background:var(--fw-bg)!important;color:var(--fw-text);font-family:"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body .fwAppShell {margin:0;width:100%;padding:0;max-width:none}
+.fwIcon {display:inline-block;width:17px;height:17px;vertical-align:middle;flex:none;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+body .btn:not(.primary),body .linkBtn,.fwExport summary {
+  background:var(--fw-panel-raised)!important;border:1px solid #394351!important;
+  color:#e4ebf4;border-radius:8px!important;box-shadow:none;
+}
+body .btn.primary,body .landingCta {background:var(--fw-accent)!important;color:#161311!important;border-color:transparent!important;box-shadow:none}
+body .btn:not(.primary):is(:hover,[aria-pressed=true]),body .linkBtn:hover,.fwExport summary:hover{border-color:var(--fw-accent)!important;color:#ffaf7c}
+body :is(button,input,select,summary,a):focus-visible{outline:2px solid #ffab75;outline-offset:2px}
+body :is(select,textarea,input:not([type=checkbox]):not([type=radio])){background-color:var(--fw-panel-raised);color:var(--fw-text);border-color:#394351;min-width:0;max-width:100%;border-radius:8px;color-scheme:dark}
+body :is(input,textarea)::placeholder{color:#a7b3c2}
+body :is(input[type=checkbox],input[type=radio]){accent-color:var(--fw-accent)}
+body .fwAppShell :is(.card,#statsProCard,#watchCard,#reportsArchiveCard,#mapCard),body .modal,body .modalBackdrop .modal{
+  background:var(--fw-panel)!important;border-color:var(--fw-line)!important;border-radius:var(--fw-radius)!important;box-shadow:none;color:var(--fw-text)
+}
+body .cardHeader,body .modalHeader,body .modalHead{border-color:var(--fw-line);gap:10px;flex-wrap:wrap}
+body .cardHeader h2,body .modalTitle{font-size:clamp(18px,1.45vw,23px);font-weight:680;letter-spacing:-.03em}
+body .hint,body .modalHint,body .muted{color:var(--fw-muted)}
+body:not([data-workspace=map]) main.grid{padding:0 var(--gutter) 40px;gap:18px}
+body:not([data-workspace=map]) main.grid > .card {min-width:0;margin-inline:0;padding:clamp(15px,1.6vw,24px)}
+body .tableWrap{border-color:var(--fw-line);border-radius:var(--fw-radius)}
+body .tableWrap th{background:#202732;color:#b9c4d2;letter-spacing:.045em;font-size:11px;text-transform:uppercase}
+body .tableWrap :is(th,td){border-color:var(--fw-line)}
+body .tableWrap td{color:#e6edf7}
+body .tableWrap tr:hover td{background-color:#ffffff06}
+body .modalBackdrop{backdrop-filter:blur(5px)}
+/* Persistent navigation, shared by desktop and mobile. */
+.fwMast,.fwAccount,.fwBrand,.fwMast button,#fwMore:not([hidden]),#fwTools:not([hidden]){display:flex;align-items:center}
+.fwMast{background:#15181e;min-height:70px;gap:clamp(20px,3vw,54px);padding:0 var(--gutter);border-bottom:1px solid var(--fw-line);position:sticky;top:0;z-index:2050}
+.fwMast button{background:none;border:0;padding:0;gap:8px;color:var(--fw-muted);font-family:inherit;font-weight:600;cursor:pointer;justify-content:center;min-height:40px}
+.fwMast .fwBrand{width:clamp(155px,14vw,194px);flex:none}
+.fwBrand img{display:block;width:100%;height:auto}
+.fwMast .fwPrimaryNav{position:static;background:none;display:flex;gap:clamp(14px,2vw,32px);border:none;align-items:stretch;align-self:stretch;padding:0}
+.fwMast .fwPrimaryNav button{font-size:14px;font-weight:600;white-space:nowrap;position:relative;border-radius:0}
+.fwPrimaryNav .fwIcon,.fwMast .fwMobileMore,#fwMore .fwCompare{display:none}
+.fwMast button:is(:hover,[aria-current=page]){color:var(--fw-text)}
+.fwPrimaryNav button[aria-current=page]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:var(--fw-accent)}
+.fwAccount{margin-left:auto;gap:6px}
+.fwAccount .btn{padding:7px 12px;min-height:36px;font-size:13px}
+.fwAccount .fwSquare{width:37px;color:#cad4e1;border-radius:8px}
+.fwAccount .fwSquare:is(:hover,[aria-expanded=true]){background:#293340;color:var(--fw-accent)}
+#fwMore,#fwTools{padding:10px var(--gutter);gap:8px;flex-wrap:wrap;justify-content:flex-start;background:#1a222e;width:100%;overflow:visible}
+#fwMore .btn,#fwTools .btn{min-height:36px;font-size:13px}
+.fwAppShell > .topbar{display:block;min-height:0;padding:0;border:none!important;box-shadow:none}
+.fwAppShell > .topbar:has(#fwTools[hidden]),#fwMore[hidden],#fwTools[hidden],#commandOverviewCard[hidden],#fwMajor[hidden],
+body.landingVisible :is(#commandOverviewCard,#fwRegions,#fwMajor),
+body[data-workspace=map] :is(.fwMast,#importantTicker,#fwMore),
+body:not([data-workspace=overview]):not([data-workspace=events]) :is(#fwMajor,#fwRegions,#mainFilters .tableHeaderControls),
+body:is([data-workspace=reports],[data-workspace=regions],[data-workspace=dispatchStories],[data-workspace=supporters]) #mainFilters{display:none!important}
+#importantTicker{padding:3px var(--gutter);gap:14px}
+#importantTicker .importantTickerPause{min-height:34px;min-width:34px}
+.importantTickerLabel{font-size:12px}
+#fwMajor{display:flex;gap:12px;align-items:center;width:100%;padding:11px var(--gutter);background:#2b1f19;color:#ffdec9;border:0;border-bottom:1px solid #553322;cursor:pointer;text-align:left;font-size:13px}
+#fwMajor b{letter-spacing:.07em;color:var(--fw-accent);text-transform:uppercase;font-size:11px}
+#fwMajor span{flex:1;overflow-wrap:anywhere}
+#fwMajor .fwIcon{color:var(--fw-accent)}
+/* Introduction and live header */
+body .landingPage{max-width:none;padding:0 var(--gutter) 36px}
+body .landingHero,#workspaceContext{
+  isolation:isolate;position:relative;overflow:hidden;
+  background:radial-gradient(ellipse at 80% 120%,#3b261e,transparent 58%),linear-gradient(110deg,#151a22,#191a1d)!important;
+}
+body .landingHero{padding:clamp(38px,6vw,90px) var(--gutter);margin:0 calc(-1 * var(--gutter));min-height:0}
+#workspaceContext::before,body .landingHero::before{display:block;content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#ffad7310 1px,transparent 1px),linear-gradient(#ffad7310 1px,transparent 1px);background-size:22px 22px;mask-image:linear-gradient(90deg,transparent 30%,black)}
+body .landingHero h1{font-size:clamp(36px,5.3vw,80px);letter-spacing:-.05em}
+body .landingHero h1 em,body .landingBadge,body .featureSymbol{color:var(--fw-accent)}
+body .landingPage .coverageLine{display:flex;flex-wrap:wrap;gap:8px 14px}
+body .coverageLine span+span{border:none;padding:0}
+body .rescueScene{height:auto;min-height:0;aspect-ratio:2.1;overflow:visible;background:none;box-shadow:none;border:0}
+body .rescueScene :is(.rescueShield,.sceneOrbit,.sceneGrid,.sceneLabel){display:none}
+body .rescueScene .heroFire{inset:auto auto 32% 26%;opacity:.25;scale:.7;z-index:-1}
+.landingEngine{position:absolute;inset:0;margin:auto;width:100%;height:auto}
+#workspaceContext{display:flex;align-items:center;justify-content:space-between;margin:0 0 20px;flex-direction:row;padding:20px var(--gutter);border-radius:0;min-height:145px;border-bottom:1px solid var(--fw-line)}
+body[data-workspace=overview] #workspaceContext,body[data-workspace=events] #workspaceContext{margin:0}
+#workspaceContext h1{font-size:clamp(29px,3.55vw,45px);font-weight:720;letter-spacing:-.045em;line-height:1.12;margin:9px 0}
+#workspaceDescription{margin:0 0 8px;color:var(--fw-muted)}
+body:is([data-workspace=overview],[data-workspace=events]) #workspaceDescription{display:none}
+.fwIntro{min-width:0;z-index:1}
+.fwFresh,.fwHealth{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#c3ccd5}
+#dataSourceSignal{padding:0;border:none;background:none;color:var(--fw-active);font-size:12px}
+#dataSourceSignal.warn{color:#ffbe7a}
+.fwEngine{width:45%;max-width:535px;height:auto;position:absolute;right:var(--gutter);top:50%;transform:translateY(-50%);pointer-events:none;z-index:-1}
+#shiftPanel{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;width:auto;min-width:0;margin:0;background:none;border:0;padding:0}
+#shiftPanel .miniRow{display:flex;align-items:center;gap:7px;margin:0;font-size:13px}
+#shiftPanel .miniValue{font-size:14px;color:var(--fw-accent)}
+#shiftPanel select{min-height:30px;font-size:12px;padding:4px 6px}
+#shiftPanel .miniSub{color:var(--fw-muted);font-size:12px}
+#shiftPanel .miniLabel{color:#e6ebf0}
+body #commandOverviewCard{background:var(--fw-panel)!important;border:0;border-bottom:1px solid var(--fw-line);padding:0 var(--gutter);border-radius:0}
+#commandOverviewCard .v28KpiGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:0;padding:18px 0}
+#commandOverviewCard .v28KpiTile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;min-height:0;padding:0 0 0 clamp(12px,2vw,34px);border:0!important;border-radius:0;background:none;box-shadow:none;cursor:pointer}
+#commandOverviewCard .v28KpiTile+.v28KpiTile{border-left:1px solid var(--fw-line)!important}
+#commandOverviewCard .v28KpiTile:first-child{padding-left:0}
+#commandOverviewCard .v28KpiTile span{display:flex;align-items:center;gap:7px;color:#c1cad6;font-size:13px;font-weight:500;line-height:1.4}
+#commandOverviewCard .v28KpiTile b{color:var(--fw-text);font-size:clamp(26px,2.5vw,34px);font-weight:650;letter-spacing:-.035em;margin:0;line-height:1.2}
+#commandOverviewCard .v28KpiTile small{display:none}
+#commandOverviewCard .active :is(b,.fwIcon),#commandOverviewCard .v28KpiTile:hover b{color:var(--fw-accent)}
+#commandOverviewCard .v28KpiTile:nth-child(3) .fwIcon{color:var(--fw-active)}
+.fwSituation{border-top:1px solid var(--fw-line);font-size:12px;color:var(--fw-muted)}
+.fwSituation summary{cursor:pointer;padding:7px 0;line-height:2}
+.fwSummaryLabel{float:right;color:#e3eaf3}
+#statusPill{font-size:11px;margin-left:12px;padding:2px 8px}
+.fwSituation .v28OpsStrip{margin:10px 0 16px;background:var(--fw-bg)}
+/* Region selection and the same filter inputs across the site. */
+#fwRegions{padding-inline:var(--gutter)}
+#fwRegions .eventRegionPicker{display:block;margin:0;padding:0;border:none;border-bottom:1px solid var(--fw-line);background:transparent}
+#fwRegions .hint{display:none}
+#fwRegions .eventRegionButtons{display:flex;flex-wrap:nowrap;gap:clamp(17px,2vw,32px);overflow:auto;scrollbar-width:thin;scrollbar-color:#414f60 transparent}
+#fwRegions .btn[data-event-region]{display:flex;align-items:center;gap:8px;flex:none;white-space:nowrap;max-inline-size:none;border:0!important;border-bottom:3px solid transparent!important;min-height:54px;border-radius:0!important;background:none!important;color:var(--fw-muted);padding:3px 0 0;font-weight:600;font-size:14px}
+#fwRegions .btn[aria-pressed=true]{color:var(--fw-text);border-bottom-color:var(--fw-accent)!important}
+#fwRegions .btn[data-count]:after{content:attr(data-count);background:#252e3a;padding:3px 6px;border-radius:5px;font-weight:500;font-size:12px;color:#c1cbd9}
+#fwRegions .btn[aria-pressed=true]:after{color:#ffac73;background:#402b21}
+#mainFilters{display:block;margin:0 var(--gutter);padding:15px 0;background:none;border:none;box-shadow:none}
+.fwControls,.fwSearch,.fwExport summary,#mainFilters .tableHeaderControls,#filterToggleBtn{display:flex;gap:8px;align-items:center}
+.fwControls{flex-wrap:wrap}
+#mainFilters .fwControls :is(select,.btn,.fwSearch,.fwExport summary){min-height:38px;height:38px;font-size:13px;margin:0;padding:0 11px;width:auto;border-radius:8px}
+#mainFilters .fwControls select{padding-inline:7px;min-width:0}
+#mainFilters .fwControls #daySelect{width:124px}
+#mainFilters .fwSearch{flex:1;min-width:140px;max-width:340px;background:var(--fw-panel);border:1px solid #394351;color:var(--fw-muted)}
+#mainFilters #cityInput{width:100%;min-height:0;min-width:0;font-size:13px;border:0;background:none;padding:0;box-shadow:none}
+#mainFilters .tableHeaderControls{margin-left:auto;flex-wrap:nowrap;gap:8px;width:auto}
+#mainFilters .miniInlineControl{display:flex;align-items:center;gap:6px;margin:0;min-width:0}
+#mainFilters .miniInlineControl span{font-size:12px;color:var(--fw-muted)}
+.fwExport{position:relative}
+.fwExport summary{cursor:pointer;list-style:none}
+.fwExport>div{position:absolute;top:calc(100% + 5px);right:0;z-index:120;background:var(--fw-panel);padding:8px;display:grid;gap:6px;border-radius:10px;border:1px solid var(--fw-line);white-space:nowrap}
+#mainFilters:not(.isOpen) .filtersBody{display:none}
+#mainFilters.isOpen .filtersBody{display:block;padding:15px;background:var(--fw-panel);border:1px solid var(--fw-line);border-radius:12px;margin:12px 0 0}
+#mainFilters #filterToggleBtn[aria-expanded=true]{border-color:var(--fw-accent)!important;color:var(--fw-accent)}
+#mainFilters .filtersRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));align-items:end;gap:12px}
+#mainFilters .field{min-width:0}
+#mainFilters .field.buttons{grid-column:1/-1}
+#mainFilters .btnRow{display:flex;flex-wrap:wrap;gap:8px}
+#activeFilterChips{margin:0;gap:7px}
+#activeFilterChips .filterChip{margin-top:10px}
+#activeFilterChips [data-period-chip=true]:not(:has(span)){display:none}
+
+/* Incidents */
+body[data-workspace=overview] #eventsTableCard{order:1}
+body[data-workspace=overview] #majorEventsCard{order:2}
+body:not([data-workspace=map]) main.grid > #eventsTableCard{padding:0;border:0;background:none!important}
+#eventsTableCard .tableWrap{margin:0;max-height:none;overflow:auto;background:var(--fw-panel);border:1px solid var(--fw-line)}
+#eventsTableCard table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse}
+#eventsTableCard .tableWrap :is(th,td){padding:12px clamp(6px,1vw,17px);text-align:left;white-space:normal;line-height:1.45;vertical-align:middle;border-bottom:1px solid var(--fw-line)}
+#eventsTableCard .tableWrap td{font-size:13px;background:transparent;box-shadow:none}
+#eventsTableCard .tableWrap tr[data-event-id],.eventMobileCard{cursor:pointer}
+#eventsTableCard .tableWrap tr[data-event-id]{background:none;box-shadow:none;border:0}
+#eventsTableCard .tableWrap tr[data-event-id]:hover{background:#222a35}
+#eventsTableCard .tableWrap .fwKind{width:42px;padding-right:0}
+#eventsTableCard .fwName{width:33%;overflow-wrap:anywhere}
+#eventsTableCard .fwName b,#eventsTableCard .fwCity b{display:block;font-size:14px;font-weight:600}
+#eventsTableCard .fwTime{width:113px;color:#c0ccda}
+#eventsTableCard .fwCity small{display:block;font-size:12px;color:var(--fw-muted)}
+#eventsTableCard .fwDuration{white-space:nowrap;font-family:Consolas,monospace}
+#eventsTableCard:not([data-region=stredocesky]) .fwDuration{display:none}
+#eventsTableCard .fwState{font-size:12px;font-weight:600;color:#ffcf74}
+#eventsTableCard .eventOpen .fwState{color:var(--fw-active)}
+#eventsTableCard .eventClosed .fwState{color:var(--fw-muted)}
+.fwIncidentIcon{display:inline-grid;place-items:center;width:37px;height:37px;border-radius:10px;color:#9ebddb;background:color-mix(in srgb,currentColor 12%,#15191e)}
+.fwIncidentIcon .fwIcon{width:21px;height:21px}
+.fwFlame,.fwSiren{color:#ff8848}.fwCarFront,.fwDroplets{color:#8eb7ff}.fwWrench{color:#d8b073}.fwHeartPulse{color:#c597ff}.fwTriangleAlert,.fwZap{color:#edcf72}
+#eventsTableCard .eventDetailBtn{font-size:12px;text-transform:capitalize;text-decoration:none;padding:7px 10px}
+#eventsTableCard .eventMobileCard{background:var(--fw-panel);border:1px solid var(--fw-line);border-radius:12px;box-shadow:none;margin:0;padding:14px}
+#eventsTableCard .eventMobileTop{display:grid;grid-template-columns:37px minmax(0,1fr);gap:6px 12px;align-items:start}
+#eventsTableCard .eventMobileType{background:none;border:none;padding:0;width:37px;height:37px;grid-row:1/3}
+#eventsTableCard .eventMobileState{grid-column:2;justify-self:start;padding:0;color:var(--fw-muted);background:none;border:none}
+#eventsTableCard .eventMobileCard.isOpen .eventMobileState{color:var(--fw-active)}
+#eventsTableCard .eventMobileMeta,#eventsTableCard .eventMobileActions,#eventsTableCard .eventMobileBadges{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+#eventsTableCard .eventMobileMeta{font-size:12px;color:var(--fw-muted);justify-content:space-between}
+#eventsTableCard .eventMobileActions{justify-content:flex-end}
+#eventsTableCard .eventMobileTitleBlock h3{line-height:1.35;font-size:15px}
+#tableEditHelp{padding:8px 0}
+#majorEventsCard .majorEventItem{border-radius:10px}
+#majorEventsCard .eventRegionButtons button{font-size:13px}
+#majorEventsCard .majorKpi{min-width:0;overflow-wrap:anywhere}
+/* Analytics, reports, stories and administration */
+body main.grid > :is(#watchCard,#regionalWeatherCard,#statsProCard,#dispatchStoriesCard,#manualEventQuickCard){grid-column:1/-1}
+body :is(.adminCard,.adminSection,.statsProBox,.supportersSimplePanel,.regionComparisonCharts>div,.regionComparisonKpis>div,.reportItem,.compactStats>div,.eventDetailLine,.manualEventInfo,.manualQuickItem,.mapIncidentsPane,.reportCard,.weatherCard,.statBox){
+  background:var(--fw-panel-raised)!important;border:1px solid var(--fw-line)!important;border-radius:11px;min-width:0
+}
+body :is(.regionCompareControls,.reportsControls,.adminRow,.manualQuickControls,.statsProControls,.adminGrid,.mapWorkbenchControls){gap:10px;align-items:center}
+body :is(.regionCompareControls,.reportsControls,.manualQuickControls,.adminRow,.statsProControls){flex-wrap:wrap}
+body :is(.adminPanelSection,.mapIncidentsList,.supportersSimplePanel,.reportsList,.regionCompareControls,.compactStats,.reportCard) :is(h3,h4,b,strong){letter-spacing:-.015em}
+body .cardHeader{padding-bottom:13px;margin-bottom:16px}
+body .cardHeader h2{color:var(--fw-text)}
+body :is(.regionComparisonCard,.reportsArchiveCard,.supportersCard,.mapCard) .cardHeader h2{font-size:20px}
+body :is(.reportsList,.regionComparisonKpis,.adminGrid,.supportersSimpleGrid){gap:14px}
+#adminModal .adminPanelNav,.modal .modalHeader,.modal .modalHead{background:#151b23;border-color:var(--fw-line)}
+#adminModal .adminPanelNav .btn[aria-pressed=true],#mapLayerModes .btn[aria-pressed=true],#mapDayLive[aria-pressed=true]{color:#ffb786;background:#39271f!important;border-color:#a96035!important}
+body .modal .modalBody,body .modal .modalActions,body .modal .eventDetailFooter{border-color:var(--fw-line)}
+body .modal :is(.modalTitle,.modalHead h2){font-size:21px;letter-spacing:-.03em}
+body .modal .modalBody{color:#e5eaf1}
+body[data-workspace=map] .fwAppShell #mapCard{background:var(--fw-bg)!important;border-radius:0!important}
+.mapWorkspaceHeader{padding-block:5px;border-bottom:1px solid var(--fw-line);margin-bottom:8px}
+#mapWorkspaceTitle{letter-spacing:-.035em}
+#mapCard .mapWorkbench #map{border:1px solid var(--fw-line);border-radius:12px}
+#mapCard .mapIncidentGroup{background:#202b39;color:#dae5f1}
+#mapCard .mapIncidentsPane header{padding:12px;background:#1a222e}
+#mapCard .mapIncidentRow{border-color:var(--fw-line)}
+#mapCard .mapToolbar{color:var(--fw-muted)}
+body .fwAppShell :is(.card,.workspaceContext,[id$="Card"]){scroll-margin-top:85px}
+@media(min-width:1060px){
+  body[data-workspace=analytics] main.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  body[data-workspace=analytics] :is(#dailyStatsCard,#activeClosedCard,#cityRankCard,#longestEventsCard){grid-column:span 1}
+}
+@media(max-width:1250px){
+  .fwMast{gap:20px}
+  .fwMast .fwPrimaryNav{gap:17px}
+  #mainFilters .miniInlineControl span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #shiftPanel{max-width:49vw}
+  .fwIntro{max-width:49vw}
+  #fwRegions .btn[data-event-region]{font-size:13px}
+}
+@media(max-width:1030px){
+  .fwMast .fwPrimaryNav button[data-workspace=regions]{display:none}
+  #fwMore .fwCompare{display:inline-flex}
+  #mainFilters .fwControls #daySelect{width:106px}
+  .fwMast #loginBtn span{display:none}
+  .fwMast #loginBtn{width:37px}
+  body .landingHero{grid-template-columns:1fr}
+  body .rescueScene{display:block;width:min(90%,560px);margin:auto;aspect-ratio:3}
+  .fwEngine{width:46%}
+  #commandOverviewCard .v28KpiTile span{font-size:12px}
+  #fwRegions .eventRegionButtons{gap:19px}
+}
+@media(max-width:900px){
+  .fwAppShell #eventsTableCard .desktopEventsTable{display:none!important}
+  #mainFilters .fwControls .tableHeaderControls{order:5;flex:1 1 100%;justify-content:flex-start}
+  #mainFilters:not(.isOpen) .tableHeaderControls,#mainFilters:not(.isOpen) .fwExport{display:none}
+  #mainFilters .fwControls .fwExport{order:6}
+  #mainFilters .fwControls .fwSearch{max-width:none}
+  #commandOverviewCard .v28KpiTile .fwIcon{display:none}
+  #fwRegions .btn[data-event-region]{min-height:48px}
+  #eventsMobileList .eventMobileCard{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px}
+  #eventsMobileList :is(.eventMobileTop,.eventMobileMeta){grid-column:1/-1}
+  #eventsMobileList .eventMobileBadges{align-self:center}
+  #eventsTableCard .eventMobileActions{margin:0}
+  .fwExport>div{right:auto;left:0}
+}
+@media(max-width:780px){
+  :root{--gutter:16px}
+  body:not([data-workspace=map]) .fwAppShell{padding-bottom:calc(68px + env(safe-area-inset-bottom))!important}
+  .fwMast{min-height:58px;gap:6px;position:static}
+  .fwMast .fwBrand{width:145px}
+  .fwAccount{gap:3px}
+  .fwMast .fwPrimaryNav{position:fixed;inset:auto 0 0;z-index:2100;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;background:#171d26;border-top:1px solid #374251;padding:4px 0 calc(4px + env(safe-area-inset-bottom))}
+  .fwMast .fwPrimaryNav button{flex-direction:column;gap:4px;font-size:11px;min-height:52px;font-weight:550}
+  .fwMast .fwPrimaryNav .fwIcon{display:block;width:19px;height:19px}
+  .fwPrimaryNav button[aria-current=page]{color:var(--fw-accent)}
+  .fwPrimaryNav button[aria-current=page]::after{display:none}
+  .fwMast .fwMobileMore{display:flex}
+  #fwTools,#fwMore{display:flex;padding-block:9px;gap:6px}
+  .fwAppShell .topbar :is(#fullscreenBtn,#tvModeBtn){display:inline-flex}
+  #fwMore .btn,#fwTools .btn,.fwAccount button{min-height:44px}
+  #importantTicker{gap:8px}
+  #fwMajor b{display:none}
+  #workspaceContext{min-height:0;padding-block:16px}
+  #workspaceContext h1{font-size:29px}
+  .fwIntro{max-width:100%}
+  .fwFresh{font-size:11px;gap:5px}
+  #dataSourceSignal{font-size:11px}
+  .fwEngine{right:-2%;opacity:.4;width:60%;mask-image:linear-gradient(90deg,transparent 4%,#0004 35%,#000 65%)}
+  #shiftPanel{max-width:100%;gap:3px 8px}
+  #shiftPanel .miniSub{gap:4px;flex-wrap:wrap;font-size:11px}
+  #commandOverviewCard .v28KpiGrid{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px;padding-block:14px}
+  #commandOverviewCard .v28KpiTile:nth-child(4){padding-left:0;border:none!important}
+  #commandOverviewCard .v28KpiTile b{font-size:24px}
+  #commandOverviewCard .v28KpiTile{gap:2px}
+  .fwSituation summary{font-size:11px}
+  .fwSituation summary #statusPill{display:block;width:fit-content;margin:4px 0;white-space:normal}
+  .fwSituation:not([open]) #statusPill[data-ok=true]{display:none}
+  .fwSummaryLabel{float:none;position:absolute;right:var(--gutter);top:7px}
+  .fwSituation summary{position:relative;padding-right:72px;min-height:40px}
+  .fwSituation .v28OpsStrip{display:grid;grid-template-columns:minmax(0,1fr)}
+  .fwControls{gap:6px}
+  #mainFilters .fwControls :is(select,.btn,.fwSearch,.fwExport summary){min-height:42px;padding-inline:9px}
+  #mainFilters .fwControls #daySelect{width:88px}
+  #mainFilters .fwControls .fwSearch{min-width:130px}
+  #mainFilters .fwControls .tableHeaderControls{flex:1 1 185px;min-width:0}
+  #mainFilters .filtersRow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mainFilters .field select{width:100%}
+  .fwExport>div{right:0;left:auto}
+  #tableEditHelp{font-size:12px}
+  #fwRegions .eventRegionButtons{scroll-snap-type:x proximity}
+  #fwRegions .btn[data-event-region]{scroll-snap-align:start}
+  #fwRegions .btn[data-count]:after{display:none}
+  .fwAppShell .cardHeader{align-items:flex-start}
+  #majorEventsCard .majorEventsSummary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fwAppShell .adminRow{flex-wrap:wrap}
+  #majorEventsCard .majorEventItem{flex-wrap:wrap}
+  body .landingHero{padding-block:28px}
+  body .landingHero .landingActions{display:flex;flex-direction:row;flex-wrap:wrap}
+  body .landingHero .landingCta{width:auto}
+  body .landingPage .coverageLine{font-size:12px}
+  body .landingFeatureGrid{grid-template-columns:1fr}
+}
+@media(max-width:510px){
+  :root{--gutter:12px}
+  .fwMast .fwBrand{width:clamp(113px,35vw,145px)}
+  .fwAccount .fwSquare,.fwMast #loginBtn{width:33px;padding:0}
+  .fwMast #adminBtn{padding:5px 7px;font-size:12px}
+  .fwControls #filterToggleBtn .fwIcon{display:none}
+  #mainFilters .fwControls :is(#filterToggleBtn,#applyBtn){font-size:12px;padding-inline:7px}
+  #mainFilters .fwControls .fwSearch{min-width:95px;gap:5px}
+  #mainFilters #cityInput{font-size:14px}
+  #mainFilters .fwControls #daySelect{width:77px}
+  #mainFilters .filtersRow{grid-template-columns:1fr}
+  #mainFilters.isOpen .fwControls .tableHeaderControls{flex-basis:100%}
+  #mainFilters .fwControls .fwExport>div{left:0;right:auto}
+  #shiftPanel .miniSub .miniSep,#shiftNext3{display:none}
+  #workspaceDescription{font-size:13px}
+  #fwMore .btn,#fwTools .btn{font-size:12px}
+  .fwEngine{width:64%;top:58%}
+  body .modal .modalBody{padding:12px}
+}
+@media print{
+  .fwMast,#fwMore,.topbar,#importantTicker,.fwEngine,#fwMajor,#mainFilters,#fwRegions{display:none!important}
+  body .fwAppShell{padding:0!important}
+}

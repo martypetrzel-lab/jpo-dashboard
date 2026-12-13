@@ -25,46 +25,34 @@
   <link rel="stylesheet" href="interface.css?v=hzs-news-cards-1" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="responsive.css?v=admin-sections-1" />
-  <link rel="stylesheet" href="/important-ticker.css?v=1" />
+  <link rel="stylesheet" href="/important-ticker.css?v=2" />
+  <link rel="stylesheet" href="/dashboard.css?v=1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
   <a class="skipLink" href="#workspaceTitle">Přejít na přehled</a>
 
-  <aside id="fwSidebar" class="fwSidebar">
-    <div class="fwSidebarBrand fwSidebarBrandLogo">
-      <img src="/firewatch-brand.png" class="fwUploadedBrand" width="534" height="158" alt="FireWatch CZ – Přehled a statistiky zásahů JPO" />
-    </div>
-
-    <nav class="fwSidebarNav" aria-label="FireWatch navigace">
-      <button type="button" data-workspace="overview" data-scroll-target="commandOverviewCard" class="is-active">Přehled</button>
-      <button type="button" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
-      <button type="button" data-workspace="dispatchStories" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
-      <button type="button" class="supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
-      <button type="button" class="adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
-    </nav>
-
-    <div class="fwSidebarFooter">
-      <span>FIREWATCH / 2026</span>
-      <small>Neoficiální analytický projekt</small>
-    </div>
-  </aside>
-
-
   <div class="fwAppShell">
-    <nav class="fwPrimaryNav" aria-label="Hlavní navigace">
-      <button type="button" class="btn" data-workspace="events" data-scroll-target="eventsTableCard">Výjezdy</button>
-      <button type="button" class="btn" data-workspace="map" data-scroll-target="mapCard">Mapa</button>
-      <button type="button" class="btn" data-workspace="analytics" data-scroll-target="statsProCard">Statistiky</button>
-      <button type="button" class="btn" data-workspace="regions" data-scroll-target="regionComparisonCard">Porovnání krajů</button>
-    </nav>
-    <nav class="fwSecondaryMobileNav" aria-label="Další části FireWatch">
-      <button type="button" class="btn" data-workspace="overview" data-scroll-target="commandOverviewCard">Přehled</button>
-      <button type="button" class="btn" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
-      <button type="button" class="btn" data-workspace="dispatchStories" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
-      <button type="button" class="btn supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
-      <button type="button" class="btn adminOnlyNav" data-workspace="admin" data-scroll-target="adminBtn" style="display:none;">Administrace</button>
-    </nav>
+    <div class="fwMast">
+      <button type="button" class="fwBrand" data-workspace="overview" data-scroll-target="commandOverviewCard" aria-label="FireWatch CZ – přehled">
+        <img src="/firewatch-brand.png" width="534" height="158" alt="FireWatch CZ – Přehled a statistiky zásahů JPO" />
+      </button>
+      <nav class="fwPrimaryNav" aria-label="Hlavní navigace">
+        <button type="button" data-workspace="overview" data-scroll-target="commandOverviewCard"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#LayoutDashboard"/></svg>Přehled</button>
+        <button type="button" data-workspace="events" data-scroll-target="eventsTableCard"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#List"/></svg>Výjezdy</button>
+        <button type="button" data-workspace="map" data-scroll-target="mapCard"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Map"/></svg>Mapa</button>
+        <button type="button" data-workspace="analytics" data-scroll-target="dailyStatsCard"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#ChartColumn"/></svg>Statistiky</button>
+        <button type="button" data-workspace="regions" data-scroll-target="regionComparisonCard"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Layers"/></svg>Porovnání krajů</button>
+        <button type="button" class="fwMobileMore" data-fw-menu aria-expanded="false" aria-controls="fwMore fwTools"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Ellipsis"/></svg>Další</button>
+      </nav>
+      <div class="fwAccount">
+        <button id="muteBtn" class="fwSquare" title="Ztlumit vše" aria-label="Ztlumit zvuky FireWatch"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Volume2"/></svg></button>
+        <button id="refreshBtn" class="fwSquare" title="Obnovit" aria-label="Obnovit"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#RefreshCw"/></svg></button>
+        <button id="loginBtn" class="btn" aria-label="Přihlásit"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#UserRound"/></svg><span>Přihlásit</span></button>
+        <button id="adminBtn" class="btn" data-workspace="admin" style="display:none;">Admin</button>
+        <button type="button" class="fwSquare" data-fw-menu aria-label="Další nabídka" aria-expanded="false" aria-controls="fwMore fwTools"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Menu"/></svg></button>
+      </div>
+    </div>
     <section id="importantTicker" class="importantTicker" aria-label="Důležité informace" hidden>
       <span class="importantTickerLabel">Důležité</span>
       <div class="importantTickerViewport">
@@ -75,48 +63,28 @@
       </div>
       <button id="importantTickerPause" class="importantTickerPause" type="button" aria-label="Pozastavit posun důležitých informací" aria-pressed="false"><span aria-hidden="true">Ⅱ</span></button>
     </section>
-<header class="topbar">
-    <div class="title titleLogo">
-      <span class="topbarLabel">VEŘEJNÝ PŘEHLED <span>/ ČESKÁ REPUBLIKA</span></span>
-    </div>
-
-    <div class="actions">
-      <div class="miniPanel" id="shiftPanel" title="Směna A/B/C + režim času předání">
-        <div class="miniRow">
-          <span class="miniLabel">Směna</span>
-          <span class="miniValue" id="shiftNow">—</span>
-          <span class="miniSep">•</span>
-          <label class="miniToggle" title="HZS (07:00) / HZSP (06:00)">
-            <select id="shiftModeSelect" class="miniSelect">
-              <option value="HZS">HZS 07:00</option>
-              <option value="HZSP">HZSP 06:00</option>
-            </select>
-          </label>
-        </div>
-        <div class="miniRow miniSub">
-          <span id="shiftCountdown">Předání za —</span>
-          <span class="miniSep">•</span>
-          <span id="shiftNext3">Dnes/Zítra/Pozítří —</span>
-        </div>
-      </div>
-
+    <nav class="fwSecondaryMobileNav" id="fwMore" aria-label="Další části FireWatch" hidden>
+      <button type="button" class="btn fwCompare" data-workspace="regions" data-scroll-target="regionComparisonCard">Porovnání krajů</button>
+      <button type="button" class="btn" data-workspace="reports" data-scroll-target="reportsArchiveCard">Reporty a archiv</button>
+      <button type="button" class="btn" data-workspace="dispatchStories" data-scroll-target="dispatchStoriesCard">Zprávy ze zásahů</button>
+      <button type="button" class="btn supportersNavBtn" data-workspace="supporters" data-scroll-target="supportersCard">Podporovatelé</button>
+      <button type="button" class="btn" data-scroll-target="watchCard">Moje sledování</button>
+      <button type="button" class="btn" data-scroll-target="regionalWeatherCard">Počasí</button>
+      <button id="landingHomeBtn" class="btn">Úvod</button>
+    </nav>
+  <header class="topbar">
+    <div class="actions" id="fwTools" hidden>
       <button id="fullscreenBtn" class="btn iconOnly" title="Celá obrazovka" aria-label="Zapnout celou obrazovku">⛶</button>
       <button id="tvModeBtn" class="btn iconOnly" title="TV mód (větší písmo, kiosk)" aria-label="Zapnout TV režim">📺</button>
-      <button id="muteBtn" class="btn iconOnly" title="Ztlumit vše (FireWatch)" aria-label="Ztlumit zvuky FireWatch">🔈</button>
 
       <button id="audioBtn" class="btn" title="Audio (OPS)" style="display:none;">🔊</button>
       <button id="briefingBtn" class="btn" title="Hlasový briefing (OPS)" style="display:none;">🗣️</button>
 
       <span id="modePill" class="pill pillMode">PUBLIC</span>
-      <button id="landingHomeBtn" class="btn">Úvod</button>
-        <button id="loginBtn" class="btn">Přihlásit</button>
       <button id="registerBtn" class="btn">Registrace</button>
-      <button id="adminBtn" class="btn" style="display:none;">Admin</button>
       <button id="logoutBtn" class="btn" style="display:none;">Odhlásit</button>
       <button id="requestOpsBtn" class="btn" style="display:none;">Požádat OPS</button>
 
-      <span id="statusPill" class="pill">…</span>
-      <button id="refreshBtn" class="btn">Obnovit</button>
     </div>
   </header>
 
@@ -133,6 +101,7 @@
         <div class="coverageLine"><span>Středočeský kraj</span><span>Praha</span><span>Pardubický kraj</span></div>
       </div>
       <div class="rescueScene" aria-hidden="true">
+        <img class="landingEngine" src="/engine.svg" width="520" height="156" alt="" />
         <div class="heroFire" aria-hidden="true">
           <i class="flame flameBack"></i>
           <i class="flame flameLeft"></i>
@@ -175,25 +144,138 @@
     </div>
   </section>
 
-  <section id="workspaceContext" class="workspaceContext" aria-live="polite">
-    <div>
-      <span class="workspaceEyebrow">FireWatch CZ · neoficiální analytická služba</span>
-      <h1 id="workspaceTitle" tabindex="-1">Přehled událostí</h1>
-      <p id="workspaceDescription">Aktuální situace, aktivní zásahy, mapa a poslední zaznamenané události.</p>
+  <button type="button" id="fwMajor" class="eventDetailBtn" hidden><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Siren"/></svg><b>Významný zásah</b><span></span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#ChevronRight"/></svg></button>
+  <section id="workspaceContext" class="workspaceContext">
+    <div class="fwIntro">
+      <div class="fwFresh"><span id="dataSourceSignal" class="v29Signal">Načítám stav zdroje</span><span id="workspaceFreshness">Načítám…</span></div>
+      <h1 id="workspaceTitle" tabindex="-1">Přehled zásahů</h1>
+      <p id="workspaceDescription"></p>
+      <div class="miniPanel" id="shiftPanel" title="Směna A/B/C + režim času předání">
+        <div class="miniRow">
+          <span class="miniLabel">Směna</span>
+          <span class="miniValue" id="shiftNow">—</span>
+          <span class="miniSep">•</span>
+          <label class="miniToggle" title="HZS (07:00) / HZSP (06:00)">
+            <select id="shiftModeSelect" class="miniSelect">
+              <option value="HZS">HZS 07:00</option>
+              <option value="HZSP">HZSP 06:00</option>
+            </select>
+          </label>
+        </div>
+        <div class="miniRow miniSub">
+          <span id="shiftCountdown">Předání za —</span>
+          <span class="miniSep">•</span>
+          <span id="shiftNext3">Dnes/Zítra/Pozítří —</span>
+        </div>
+      </div>
     </div>
-    <dl class="workspaceMeta">
-      <div><dt>Období</dt><dd id="workspacePeriod">Dnes</dd></div>
-      <div><dt>Oblast</dt><dd id="workspaceRegion">Všechny kraje</dd></div>
-      <div><dt>Data</dt><dd id="workspaceFreshness">Načítám…</dd></div>
-    </dl>
+    <img class="fwEngine" src="/engine.svg" width="520" height="156" alt="" />
   </section>
+  <section id="commandOverviewCard" aria-label="Přehled zásahů">
+      <div class="v28KpiGrid">
+        <button type="button" class="v28KpiTile active" data-scroll-target="eventsTableCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Activity"/></svg>Aktivní</span>
+          <b id="overviewOpenCount">—</b>
+          <small>probíhající zásahy</small>
+        </button>
 
+        <button type="button" class="v28KpiTile" data-scroll-target="eventsTableCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Layers"/></svg>Celkem</span>
+          <b id="overviewTotalCount">—</b>
+          <small>záznamů ve filtru</small>
+        </button>
+
+        <button type="button" class="v28KpiTile" data-scroll-target="eventsTableCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#CircleCheck"/></svg>Ukončené</span>
+          <b id="overviewClosedCount">—</b>
+          <small>uzavřených událostí</small>
+        </button>
+
+        <button type="button" class="v28KpiTile warning" data-scroll-target="majorEventsCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Siren"/></svg>Významné</span>
+          <b id="overviewMajorCount">—</b>
+          <small>vyšší stupeň / ruční význam</small>
+        </button>
+
+        <button type="button" class="v28KpiTile" data-scroll-target="mapCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#MapPin"/></svg>Na mapě</span>
+          <b id="overviewMapCount">—</b>
+          <small>událostí se souřadnicemi</small>
+        </button>
+
+        <button type="button" class="v28KpiTile" data-scroll-target="mapCard">
+          <span><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#MapPinOff"/></svg>Bez polohy</span>
+          <b id="overviewMissingCount">—</b>
+          <small>události zůstávají v přehledu</small>
+        </button>
+      </div>
+    <details class="fwSituation">
+      <summary><span id="workspacePeriod">Dnes</span> · <span id="workspaceRegion">Všechny kraje</span><span id="statusPill" class="pill">…</span><span class="fwSummaryLabel">Podrobnosti</span></summary>
+      <div class="fwHealth"><span id="commandOverviewStatus"></span> · <span id="overviewLastUpdate"></span> · Neoficiální analytická služba</div>
+      <div class="v28OpsStrip">
+        <div class="v28OpsMain" id="overviewPrimaryIncident">
+          <strong>Nejdelší aktivní zásah</strong>
+          <span>zatím bez dat</span>
+        </div>
+
+        <div class="v28OpsMeta">
+          <span id="overviewFilterLabel">Filtr: —</span>
+          <span id="overviewDataHealth">Stav dat: načítám…</span>
+          <span id="overviewWeatherRisk">Počasí: načítá se</span>
+        </div>
+
+        <div class="v28QuickActions">
+          <button type="button" class="btn primary quickJump" data-workspace="map" data-scroll-target="mapCard">Otevřít mapu</button>
+          <button type="button" class="btn quickJump" data-scroll-target="eventsTableCard">Výjezdy</button>
+          <button type="button" class="btn quickJump" data-scroll-target="regionalWeatherCard">Počasí</button>
+          <button type="button" class="btn quickJump" data-scroll-target="reportsArchiveCard">Reporty</button>
+        </div>
+      </div>
+    </details>
+  </section>
+  <div id="fwRegions">
+      <div class="eventRegionPicker">
+        <div class="hint">Zobrazený kraj: <strong data-event-region-label>Středočeský kraj</strong></div>
+        <div class="eventRegionButtons" role="group" aria-label="Kraj pro seznam výjezdů">
+          <button type="button" class="btn" aria-pressed="true" data-event-region="stredocesky">Středočeský kraj</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="praha">Praha</button>
+          <button type="button" class="btn" aria-pressed="false" data-event-region="pardubicky">Pardubický kraj</button>
+        </div>
+      </div>
+  </div>
   <section class="filters" id="mainFilters" aria-label="Filtry událostí">
-    <div class="filtersHeader">
-      <div><strong>Filtry událostí</strong><span>Ovlivňují seznam, mapu, souhrny i export.</span></div>
-      <button id="filterToggleBtn" class="btn filterToggleBtn" type="button" aria-expanded="false" aria-controls="filtersBody">Upravit filtry</button>
+    <div class="fwControls">
+      <label class="fwSearch"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Search"/></svg><input id="cityInput" type="search" aria-label="Hledat město, místo nebo název" placeholder="Hledat město nebo událost" autocomplete="off" /></label>
+        <select id="daySelect" aria-label="Období">
+          <option value="today" selected>Dnes</option>
+          <option value="yesterday">Včera</option>
+          <option value="last7">Posledních 7 dní</option>
+          <option value="last30">Posledních 30 dní</option>
+          <option value="custom">Vlastní období</option>
+          <option value="all">Všechny dostupné</option>
+        </select>
+      <button id="filterToggleBtn" class="btn filterToggleBtn" type="button" aria-expanded="false" aria-controls="filtersBody"><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#SlidersHorizontal"/></svg>Filtry</button>
+      <button id="applyBtn" class="btn primary">Použít</button>
+      <div class="tableHeaderControls">
+          <label class="miniInlineControl"><span>Řazení</span><select id="eventsSortSelect"><option value="active">Aktivní nejdříve</option><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option></select></label>
+          <label class="miniInlineControl">
+            <span>Počet řádků</span>
+            <select id="eventsLimitSelect" class="miniSelect">
+              <option value="10">10</option>
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+            </select>
+          </label>
+      </div>
+      <details class="fwExport"><summary><svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#Download"/></svg>Export</summary><div>
+        <button id="exportCsvBtn" class="btn">Export CSV</button>
+        <button id="exportPdfBtn" class="btn">Export PDF</button>
+      </div></details>
     </div>
     <div id="activeFilterChips" class="activeFilterChips" aria-live="polite"></div>
+    <div class="filtersBody" id="filtersBody">
     <div class="myAreaBar">
       <button id="myAreaToggle" class="btn" type="button" aria-pressed="false">◎ Moje okolí</button>
       <button id="myAreaEdit" class="btn myAreaEdit" type="button" aria-expanded="false" aria-controls="myAreaForm">Nastavit okres</button>
@@ -208,20 +290,7 @@
       <small>Nastavení se uloží jen v tomto prohlížeči. Zobrazí se jen výjezdy, u kterých zdroj okres uvádí.</small>
       <span class="myAreaError" id="myAreaError" role="status"></span>
     </form>
-    <div class="filtersBody" id="filtersBody">
     <div class="filtersRow">
-
-      <div class="field">
-        <label for="daySelect">Období</label>
-        <select id="daySelect">
-          <option value="today" selected>Dnes</option>
-          <option value="yesterday">Včera</option>
-          <option value="last7">Posledních 7 dní</option>
-          <option value="last30">Posledních 30 dní</option>
-          <option value="custom">Vlastní období</option>
-          <option value="all">Všechny dostupné</option>
-        </select>
-      </div>
 
       <div class="field customDateField" hidden>
         <label for="filterFrom">Od</label>
@@ -252,10 +321,6 @@
         </select>
       </div>
 
-      <div class="field">
-        <label for="cityInput">Hledat</label>
-        <input id="cityInput" type="search" placeholder="Město, místo nebo název" autocomplete="off" />
-      </div>
 
       <div class="field">
         <label for="statusSelect">Stav</label>
@@ -292,18 +357,9 @@
       </div>
 
       <div class="field buttons">
-        <label class="ghost">Akce</label>
         <div class="btnRow">
-          <button id="applyBtn" class="btn primary">Použít</button>
+          <button id="applyAdvanced" class="btn primary">Použít filtry</button>
           <button id="resetBtn" class="btn">Zrušit filtry</button>
-        </div>
-      </div>
-
-      <div class="field buttons">
-        <label class="ghost">Export</label>
-        <div class="btnRow">
-          <button id="exportCsvBtn" class="btn">Export CSV</button>
-          <button id="exportPdfBtn" class="btn">Export PDF</button>
         </div>
       </div>
     </div>
@@ -314,134 +370,20 @@
 
 
     
-    <section id="commandOverviewCard" class="card commandOverviewCard v28OverviewCard">
-      <div class="overviewFire" aria-hidden="true">
-        <i class="flame flameBack"></i>
-        <i class="flame flameLeft"></i>
-        <i class="flame flameMain"></i>
-        <i class="flame flameCore"></i>
-        <span class="ember emberOne"></span><span class="ember emberTwo"></span><span class="ember emberThree"></span>
-      </div>
-      <div class="v28HeroTop">
-        <div class="v28HeroCopy">
-          <div class="eyebrow">FIREWATCH / AKTUÁLNÍ SITUACE</div>
-          <h2>Aktuální zásahy. Jasný přehled.</h2>
-          <p>
-            Co se právě děje. Kde zasahují hasiči. Jak se situace vyvíjí.
-          </p>
-        </div>
-
-        <div class="v28HeroStatus">
-          <span id="commandOverviewStatus">Načítám…</span>
-          <small id="overviewLastUpdate">poslední aktualizace —</small>
-        </div>
-      </div>
-
-      <div class="v28KpiGrid">
-        <button type="button" class="v28KpiTile active" data-scroll-target="eventsTableCard">
-          <span>● Aktivní</span>
-          <b id="overviewOpenCount">—</b>
-          <small>probíhající zásahy</small>
-        </button>
-
-        <button type="button" class="v28KpiTile" data-scroll-target="eventsTableCard">
-          <span>📋 Události ve filtru</span>
-          <b id="overviewTotalCount">—</b>
-          <small>záznamů ve filtru</small>
-        </button>
-
-        <button type="button" class="v28KpiTile" data-scroll-target="eventsTableCard">
-          <span>✅ Ukončené</span>
-          <b id="overviewClosedCount">—</b>
-          <small>uzavřených událostí</small>
-        </button>
-
-        <button type="button" class="v28KpiTile warning" data-scroll-target="majorEventsCard">
-          <span>🚨 Významné</span>
-          <b id="overviewMajorCount">—</b>
-          <small>vyšší stupeň / ruční význam</small>
-        </button>
-
-        <button type="button" class="v28KpiTile" data-scroll-target="mapCard">
-          <span>🗺️ Na mapě</span>
-          <b id="overviewMapCount">—</b>
-          <small>událostí se souřadnicemi</small>
-        </button>
-
-        <button type="button" class="v28KpiTile" data-scroll-target="mapCard">
-          <span>📍 Bez spolehlivé polohy</span>
-          <b id="overviewMissingCount">—</b>
-          <small>události zůstávají v přehledu</small>
-        </button>
-      </div>
-
-      <div class="v29SignalBar" aria-label="Rychlý stav systému">
-        <span id="dataSourceSignal" class="v29Signal">● Načítám stav zdroje</span>
-        <span class="v29Signal">Středočeský · Praha · Pardubický</span>
-        <span class="v29Signal">Veřejný analytický režim</span>
-      </div>
-
-      <div class="v28OpsStrip">
-        <div class="v28OpsMain" id="overviewPrimaryIncident">
-          <strong>Nejdelší aktivní zásah</strong>
-          <span>zatím bez dat</span>
-        </div>
-
-        <div class="v28OpsMeta">
-          <span id="overviewFilterLabel">Filtr: —</span>
-          <span id="overviewDataHealth">Stav dat: načítám…</span>
-          <span id="overviewWeatherRisk">Počasí: načítá se</span>
-        </div>
-
-        <div class="v28QuickActions">
-          <button type="button" class="btn primary quickJump" data-workspace="map" data-scroll-target="mapCard">Otevřít mapu</button>
-          <button type="button" class="btn quickJump" data-scroll-target="eventsTableCard">Výjezdy</button>
-          <button type="button" class="btn quickJump" data-scroll-target="regionalWeatherCard">Počasí</button>
-          <button type="button" class="btn quickJump" data-scroll-target="reportsArchiveCard">Reporty</button>
-        </div>
-      </div>
-    </section>
-
-<section id="eventsTableCard" class="card tableCard v28EventsCard">
-      <div class="cardHeader">
-        <h2>Výjezdy podle krajů</h2><div id="tableEditHelp" class="tableEditHelp adminOnly">Admin režim: události upravíš tlačítkem <b>Upravit</b> v posledním sloupci.</div>
-        <div class="tableHeaderControls">
-          <label class="miniInlineControl"><span>Řazení</span><select id="eventsSortSelect"><option value="active">Aktivní nejdříve</option><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option></select></label>
-          <label class="miniInlineControl">
-            <span>Počet řádků</span>
-            <select id="eventsLimitSelect" class="miniSelect">
-              <option value="10">10</option>
-              <option value="25" selected>25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-              <option value="200">200</option>
-            </select>
-          </label>
-          <div class="hint">Přehled podle zvolených filtrů</div>
-        </div>
-      </div>
-
-      <div class="eventRegionPicker">
-        <div class="hint">Zobrazený kraj: <strong data-event-region-label>Středočeský kraj</strong></div>
-        <div class="eventRegionButtons" role="group" aria-label="Kraj pro seznam výjezdů">
-          <button type="button" class="btn" aria-pressed="true" data-event-region="stredocesky">Středočeský kraj</button>
-          <button type="button" class="btn" aria-pressed="false" data-event-region="praha">Praha</button>
-          <button type="button" class="btn" aria-pressed="false" data-event-region="pardubicky">Pardubický kraj</button>
-        </div>
-      </div>
+    <section id="eventsTableCard" class="card tableCard v28EventsCard" aria-label="Výjezdy podle krajů">
+      <div id="tableEditHelp" class="tableEditHelp adminOnly">Admin režim · Události upravíš tlačítkem <b>Upravit</b> v posledním sloupci.</div>
       <div class="tableWrap desktopEventsTable" role="region" aria-label="Tabulka výjezdů" tabindex="0">
         <table>
           <thead>
           <tr>
-            <th>Čas aktualizace zdroje / události</th>
-            <th>Typ</th>
-            <th>Název</th>
-            <th>Město</th>
+            <th title="Čas aktualizace zdroje / události">Čas</th>
+            <th colspan="2">Událost</th>
+            <th>Místo</th>
             <th>Stav</th>
-            <th>Význam</th>
-            <th>Délka</th>
-            <th>Odkaz</th>
-            <th>Úprava</th>
+            <th>Stupeň</th>
+            <th class="fwDuration">Délka</th>
+            <th>Detail</th>
+            <th class="adminOnly">Úprava</th>
           </tr>
         </thead>
           <tbody id="eventsTbody"></tbody>
@@ -1355,9 +1297,9 @@
   <script src="event-utils.js?v=map-area-reference-1"></script>
   <script src="dispatch-stories.js?v=firewatch-notices-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
-  <script type="module" src="/important-ticker.js?v=1"></script>
+  <script type="module" src="/important-ticker.js?v=2"></script>
   <script src="live-tab.js?v=1"></script>
-  <script src="app.js?v=esp-battery-charge-trend-1"></script>
+  <script src="app.js?v=dashboard-1"></script>
 
   
 </div>

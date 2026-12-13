@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" color="#ff853e" viewBox="0 0 520 156" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="fwpaint" x2="0" y2="1"><stop stop-color="#df462d" stop-opacity=".6"/><stop offset="1" stop-color="#a42d17" stop-opacity=".34"/></linearGradient>
+<linearGradient id="fwglass" x2=".8" y2="1"><stop stop-color="#394854"/><stop offset=".65" stop-color="#151d26"/></linearGradient>
+<pattern id="fwshutter" width="4" height="3.7" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#302b28"/><path d="M0 1H4" stroke="currentColor" stroke-opacity=".46" stroke-width=".8"/></pattern>
+<pattern id="fwstripes" width="12" height="12" patternTransform="rotate(32)" patternUnits="userSpaceOnUse"><rect width="5.5" height="12" fill="currentColor" opacity=".8"/></pattern>
+<g id="fwwheel" stroke="currentColor"><circle r="28" fill="#15181e" stroke-width="1.7"/><circle r="25" stroke-dasharray="3.1 2.5" stroke-width="3.5" opacity=".55"/><circle r="20.7" stroke-width=".8" opacity=".6"/><circle r="16.5" fill="#493129" stroke-width="1.5"/><circle r="13.8" fill="#1e1e21"/><circle r="10.6" stroke-dasharray="2.66 4" stroke-width="2.8"/><circle r="6.8" fill="#53382b"/><circle r="4" stroke-width=".8"/></g>
+<g id="fwdoor"><rect width="67" height="60" rx="1.5" fill="url(#fwshutter)"/><path d="M3 0V60M64 0V60M4 54H63M25 57H42" stroke-width="1.4"/></g>
+</defs>
+<g stroke="currentColor" opacity=".36" stroke-width=".8"><path d="M7 143H511M38 10V151M479 12V151M19 23H508M18 115H502" stroke-dasharray="6 6"/><path d="M30 143H486M38 134V150M479 134V150M18 27V137M13 32L23 22M13 142L23 132M495 45V112M491 45H499M491 112H499"/></g>
+<g stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">
+<path d="M50 90H469V109H446L430 118H303L289 109H154L133 119H87L73 111H50Z" fill="#17191e"/>
+<path d="M62 105H454M149 114H286M155 120H274M418 117H438L447 111H466"/>
+<path d="M149 98H282V119H149ZM158 102H212V116H158ZM220 102H272V116H220Z" fill="#292427"/>
+<path d="M171 104V115M197 104V115M231 104V115M261 104V115M162 110H206M227 110H265" opacity=".7"/>
+<path d="M39 98V67L45 37Q46 28 56 28H153Q160 28 160 35V98H143L128 83H92L72 100Z" fill="url(#fwpaint)" stroke-width="1.9"/>
+<path d="M40 66L46 36H53L49 66ZM59 35H103Q106 35 106 39V61H55ZM115 35H151V61H115Z" fill="url(#fwglass)"/>
+<path d="M61 57L71 38M67 57L77 38M124 56L134 38M130 56L140 38" opacity=".4"/>
+<path d="M53 32L49 69V89H66L82 81H108V32M112 32V81H131L146 94H155V32M53 64H103M116 64H151M95 68H102M142 68H149"/>
+<path d="M40 73H159V78H40ZM36 94H71L66 108H36Z" fill="#ffdbac" stroke-width=".8"/>
+<path d="M39 84H51V90H39ZM54 84H66V90H54ZM37 98H47V104H37Z" fill="#1d2128"/>
+<path d="M39 98V104M55 100H63M42 43H30V57M49 33H38M30 50H36V64H29Z" stroke-width="1.7"/>
+<path d="M51 27V23H152V27M63 22V18H92V22M133 23V19H148V23M162 89V45H168V89M165 45V30H175"/>
+<path d="M61 22V17H92V22Z" fill="#8bd3ff" stroke="#90d5ff"/>
+<path d="M173 23H465L476 34V94L470 102H428L413 84H309L291 101H173Z" fill="url(#fwpaint)" stroke-width="1.7"/>
+<path d="M174 29H470M175 32H471M179 22V16H299V22M321 22V16H449V22M198 16V22M276 16V22M342 16V22M434 16V22"/>
+<path d="M206 14H423M206 8H423M211 8V14M226 8V14M241 8V14M256 8V14M271 8V14M286 8V14M301 8V14M316 8V14M331 8V14M346 8V14M361 8V14M376 8V14M391 8V14M406 8V14M421 8V14" stroke-width="1.1"/>
+<use href="#fwdoor" x="179" y="35"/><use href="#fwdoor" x="250" y="35"/>
+<path d="M322 35H397V70H322Z" fill="#b03020" fill-opacity=".52"/>
+<path d="M402 35H462V70H402Z" fill="url(#fwshutter)"/><path d="M406 36V69M458 36V69M424 66H440"/>
+<path d="M174 73H463V78H174Z" fill="#ffdbac" stroke-width=".7"/>
+<path d="M464 34H475V94H464Z" fill="url(#fwstripes)"/><path d="M476 39H480V66H476M476 82H481V93H476M442 104H481V109H442Z"/>
+<path d="M180 98H287M430 83H460V97H436ZM446 87H454V91H446Z"/>
+<path d="M71 113L76 96L91 81H129L145 96L149 113H142L137 99L126 89H94L83 100L79 113ZM286 113L291 96L306 81H411L428 98L432 113H424L420 100L408 89H309L298 100L294 113Z" fill="#282326" stroke-width="1.7"/>
+<path d="M73 109L69 127M150 111V131M286 111L282 128M432 112L435 131M357 95V120" stroke-width="2.6"/>
+<use href="#fwwheel" x="110" y="115"/><use href="#fwwheel" x="324" y="115"/><use href="#fwwheel" x="393" y="115"/>
+</g>
+<text x="359.5" y="58" fill="#ffe4c1" font-family="Arial,sans-serif" font-weight="800" font-size="16" letter-spacing=".6" text-anchor="middle">HASIČI</text>
+</svg>

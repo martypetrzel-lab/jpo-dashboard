@@ -70,12 +70,13 @@ function saveMasterMute() {
 function setMuteUi() {
   const btn = document.getElementById("muteBtn");
   if (!btn) return;
+  btn.setAttribute("aria-label",masterMute ? "Zapnout zvuky FireWatch" : "Ztlumit zvuky FireWatch");
   if (masterMute) {
-    btn.textContent = "🔇";
+    btn.innerHTML = dashboardIcon("VolumeX");
     btn.classList.add("isMuted");
     btn.title = "Zvuk vypnut (klikni pro zapnutí)";
   } else {
-    btn.textContent = "🔈";
+    btn.innerHTML = dashboardIcon("Volume2");
     btn.classList.remove("isMuted");
     btn.title = "Ztlumit vše (FireWatch)";
   }
@@ -622,6 +623,7 @@ function statusEmoji(value) {
 function setStatus(text, ok = true) {
   const pill = document.getElementById("statusPill");
   pill.textContent = text;
+  pill.dataset.ok = String(ok && text.startsWith("OK"));
   pill.style.background = ok ? "rgba(60, 180, 120, 0.20)" : "rgba(220, 80, 80, 0.20)";
   pill.style.borderColor = ok ? "rgba(60, 180, 120, 0.35)" : "rgba(220, 80, 80, 0.35)";
 }
@@ -1322,6 +1324,15 @@ function renderMajorEvents(items = []) {
   const level3 = rows.filter(x => Number(x.alarm_level || 0) === 3).length;
   const level4 = rows.filter(x => Number(x.alarm_level || 0) >= 4).length;
   const activeMajor = major.filter(x => FireWatchData.isActive(x)).length;
+  const alert = document.getElementById("fwMajor");
+  if (alert) {
+    const current = major.find(it => it.id && FireWatchData.isActive(it));
+    alert.hidden = !current;
+    alert.dataset.eventId = current ? String(current.id) : "";
+    alert.querySelector("span").textContent = current
+      ? [current.title || current.city_text, current.editorial_alarm?.label || current.alarm_level_text].filter(Boolean).join(" · ")
+      : "";
+  }
 
   summary.innerHTML = `
     <div class="majorKpi"><span>Významné</span><b>${major.length}</b></div>
@@ -1415,6 +1426,21 @@ function compactTitleForMobile(title = "", city = "") {
   return raw;
 }
 
+function dashboardIcon(name) {
+  return `<svg class="fwIcon" aria-hidden="true"><use href="/interface-icons.svg#${name}"/></svg>`;
+}
+
+const incidentIcons = new Map([
+    ["fire","Flame"],["traffic","CarFront"],["road","CarFront"],["tech","Wrench"],
+    ["technical","Wrench"],["rescue","HeartPulse"],["hazmat","TriangleAlert"],
+    ["false_alarm","BellOff"],["hzs","Siren"],["water","Droplets"],
+    ["electricity","Zap"],["transport","TrainFront"],["crisis_other","TriangleAlert"]
+  ]);
+function incidentIcon(it) {
+  const name = incidentIcons.get(it.event_type) || "CircleHelp";
+  return `<span class="fwIncidentIcon fw${name}">${dashboardIcon(name)}</span>`;
+}
+
 function eventMobileCardHtml(it) {
   const meta = typeMeta(it.event_type);
   const timeValue = it.source_updated_at || it.pub_date || it.start_time_iso || it.created_at || "";
@@ -1423,7 +1449,6 @@ function eventMobileCardHtml(it) {
   const statusText = typeof statusLabelForEvent === "function"
     ? statusLabelForEvent(it)
     : (it.is_closed ? "ukončená" : "aktivní");
-  const durationValue = typeof liveDurationForEvent === "function" ? liveDurationForEvent(it) : it.duration_min;
   const alarmHtml = typeof alarmLevelBadge === "function" ? (alarmLevelBadge(it) || "") : "";
   const carryHtml = typeof carryoverBadgeHtml === "function" ? (carryoverBadgeHtml(it) || "") : "";
   const majorClass = typeof isMajorEventItem === "function" && isMajorEventItem(it) ? " isMajor" : "";
@@ -1432,7 +1457,7 @@ function eventMobileCardHtml(it) {
   return `
     <article class="eventMobileCard${majorClass}${stateClass}">
       <div class="eventMobileTop">
-        <span class="eventMobileType" title="${escapeHtml(meta.label || it.event_type || "")}">${escapeHtml(meta.emoji || "•")}</span>
+        <span class="eventMobileType" title="${escapeHtml(meta.label || it.event_type || "")}">${incidentIcon(it)}</span>
         <div class="eventMobileTitleBlock">
           <h3>${escapeHtml(title)}</h3>
           <p>${escapeHtml(city || "Místo neurčeno")} ${sourceBadgeHtml(it)}</p>
@@ -1440,8 +1465,8 @@ function eventMobileCardHtml(it) {
         <span class="eventMobileState">${statusEmoji(it)} ${escapeHtml(statusText)}</span>
       </div>
       <div class="eventMobileMeta">
-        <span>🕒 ${escapeHtml(it.time_label || "Čas události")}: ${escapeHtml(formatDate(timeValue))}</span>
-        <span>⏱️ ${durationHtml(it)}</span>
+        <span title="${escapeHtml(it.time_label || "Čas události")}">${dashboardIcon("Clock")} ${escapeHtml(formatDate(timeValue))}</span>
+        ${it.source === "stredocesky" ? `<span>${durationHtml(it)}</span>` : ""}
       </div>
       <div class="eventMobileBadges">
         ${alarmHtml || ""}
@@ -1515,6 +1540,14 @@ function renderTable(items) {
 
   const { region, rows } = eventRegionView(items);
   updateEventRegionPickers(region);
+  const card = document.getElementById("eventsTableCard");
+  if (card) card.dataset.region = region;
+  for (const button of document.querySelectorAll("#fwRegions [data-event-region]")) {
+    const key = button.dataset.eventRegion;
+    if (latestEventsSource === "all" || latestEventsSource === key) {
+      button.dataset.count = String(FireWatchData.eventsForRegion(items, key).length);
+    } else delete button.dataset.count;
+  }
   const safeItems = FireWatchData.sortEvents(rows,document.getElementById('eventsSortSelect')?.value).slice(0,getEventsTableLimit());
   const waitingForSource=!rows.length && regionAwaitingFirstEsp(region);
   renderMobileEventCards(safeItems,waitingForSource);
@@ -1540,18 +1573,17 @@ function renderTable(items) {
 
     const alarmHtml = typeof alarmLevelBadge === "function" ? (alarmLevelBadge(it) || "") : "";
     const carryHtml = typeof carryoverBadgeHtml === "function" ? (carryoverBadgeHtml(it) || "") : "";
-    const durationValue = typeof liveDurationForEvent === "function" ? liveDurationForEvent(it) : it.duration_min;
 
     tr.innerHTML = `
-      <td>${escapeHtml(formatDate(timeValue))}</td>
-      <td title="${escapeHtml(meta.label || it.event_type || "")}">${escapeHtml(meta.emoji || "")}</td>
-      <td>${escapeHtml(title)} ${sourceBadgeHtml(it)}</td>
-      <td>${escapeHtml(city)}</td>
-      <td>${statusEmoji(it)} ${escapeHtml(statusText)} ${carryHtml}</td>
+      <td class="fwTime">${escapeHtml(formatDate(timeValue))}</td>
+      <td class="fwKind" title="${escapeHtml(meta.label || it.event_type || "")}">${incidentIcon(it)}</td>
+      <td class="fwName"><b>${escapeHtml(compactTitleForMobile(title, city))}</b> ${sourceBadgeHtml(it)}</td>
+      <td class="fwCity"><b>${escapeHtml(city || "Místo neurčeno")}</b>${it.district_text ? `<small>okr. ${escapeHtml(it.district_text)}</small>` : ""}</td>
+      <td><span class="fwState">${statusEmoji(it)} ${escapeHtml(statusText)}</span> ${carryHtml}</td>
       <td>${alarmHtml}</td>
-      <td>${durationHtml(it)}</td>
+      <td class="fwDuration">${durationHtml(it)}</td>
       <td>${eventDetailButtonHtml(it)}</td>
-      <td>${tableEditButtonHtml(it)}</td>
+      <td class="adminOnly">${tableEditButtonHtml(it)}</td>
     `;
 
     tbody.appendChild(tr);
@@ -1630,6 +1662,10 @@ async function loadMapRegionOptions() {
     }
     if (unrecognized && knownOption()===intended && mapCoverageById.has(unrecognized)) sources.value=unrecognized;
     updateEventRegionPickers(eventRegionView([]).region);
+    const coverage=document.querySelector(".coverageLine");
+    if (coverage) coverage.replaceChildren(...Array.from(sources.options)
+      .filter(option=>option.value!=="all")
+      .map(option=>{const span=document.createElement("span");span.textContent=option.textContent;return span;}));
     updateMapWorkbenchControls();
     renderHzsStations();
   } catch {
@@ -3149,7 +3185,7 @@ function wireWatchNotifications() {
 // ==============================
 
 const WORKSPACE_VIEWS = {
-  overview: { title:"Přehled událostí", description:"Aktuální situace, aktivní a významné zásahy, mapa a poslední události.", sections:["commandOverviewCard","majorEventsCard","eventsTableCard"] },
+  overview: { title:"Přehled zásahů", description:"Aktuální situace, aktivní a významné zásahy, mapa a poslední události.", sections:["commandOverviewCard","majorEventsCard","eventsTableCard"] },
   events: { title:"Události", description:"Přehledný seznam se stavem, krajem, zdrojem, délkou a ověřením polohy.", sections:["eventsTableCard"] },
   map: { title:"Mapa událostí", description:"Ověřené a přibližné polohy podle krajů a stavu. Události bez polohy zůstávají v seznamu.", sections:["mapCard"] },
   analytics: { title:"Analytika", description:"Trendy, typy, vytížená období, kvalita dat a počasí v jednom pracovním pohledu.", sections:["dailyStatsCard","activeClosedCard","cityRankCard","longestEventsCard","statsProCard","regionalWeatherCard","watchCard"] },
@@ -3305,10 +3341,53 @@ function wireProfessionalLayout() {
   document.querySelectorAll("[data-scroll-target]").forEach(btn=>btn.addEventListener("click",()=>{
     const id=btn.dataset.scrollTarget,workspace=btn.dataset.workspace || Object.entries(WORKSPACE_VIEWS).find(([,view])=>view.sections.includes(id))?.[0];
     if(id==="adminBtn"){document.getElementById("adminBtn")?.click();return;}
-    if(workspace)setWorkspaceView(workspace,{focus:true});
+    showMenu(false);
+    if (workspace) setWorkspaceView(workspace,{focus:true});
+    if (!btn.dataset.workspace && id) document.getElementById(id)?.scrollIntoView({block:"start"});
   }));
   const filters=document.getElementById("mainFilters"),filterToggle=document.getElementById("filterToggleBtn");
-  filterToggle?.addEventListener("click",()=>{const open=filters.classList.toggle("isOpen");filterToggle.setAttribute("aria-expanded",String(open));filterToggle.textContent=open?"Skrýt filtry":"Upravit filtry";});
+  function showFilters(open) {
+    filters.classList.toggle("isOpen",open);
+    filterToggle.setAttribute("aria-expanded",String(open));
+  }
+  filterToggle.addEventListener("click",()=>showFilters(!filters.classList.contains("isOpen")));
+  document.getElementById("applyAdvanced").addEventListener("click",()=>document.getElementById("applyBtn").click());
+  document.getElementById("daySelect").addEventListener("change",event=>{
+    if(event.target.value==="custom") showFilters(true);
+    else if(inFlight) eventRegionReloadPending=true;
+    else loadAll();
+  });
+  const more=document.getElementById("fwMore"), tools=document.getElementById("fwTools");
+  const menuButtons=document.querySelectorAll("[data-fw-menu]");
+  const exportsPanel=document.querySelector(".fwExport");
+  const search=document.getElementById("cityInput");
+  if ("ResizeObserver" in window) new ResizeObserver(([entry])=>{
+    search.placeholder=entry.contentRect.width>190?"Hledat město nebo událost":"Hledat…";
+  }).observe(search);
+  function showMenu(open) {
+    more.hidden=tools.hidden=!open;
+    menuButtons.forEach(btn=>btn.setAttribute("aria-expanded",String(open)));
+  }
+  menuButtons.forEach(btn=>btn.addEventListener("click",()=>{
+    showMenu(more.hidden);
+    if(!more.hidden) window.scrollTo({top:0,behavior:"instant"});
+  }));
+  document.addEventListener("click",event=>{
+    if(!event.target.closest("[data-fw-menu],#fwTools")) showMenu(false);
+    if(!event.target.closest(".fwExport") || event.target.closest(".fwExport button")) exportsPanel.open=false;
+  });
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"){showMenu(false);exportsPanel.open=false;}
+  });
+  document.getElementById("fwRegions").addEventListener("click",event=>{
+    event.target.closest("button")?.scrollIntoView({inline:"nearest",block:"nearest"});
+  });
+  for(const container of ["eventsTbody","eventsMobileList"]) {
+    document.getElementById(container).addEventListener("click",event=>{
+      if(event.target.closest("button,a,input,select") || window.getSelection()?.toString())return;
+      event.target.closest("tr,.eventMobileCard")?.querySelector(".eventDetailBtn")?.click();
+    });
+  }
   document.getElementById("daySelect")?.addEventListener("change",()=>{toggleCustomDateFields();updateWorkspaceContext();renderActiveFilterChips();});
   document.getElementById("activeFilterChips")?.addEventListener("click",event=>{const key=event.target.closest("[data-filter-key]")?.dataset.filterKey;if(!key)return;if(key==="district"){setMyAreaFilter("");return;}if(key==="day"&&getFiltersFromUi().day==="today")return;const ids={day:"daySelect",source:"sourceSelect",status:"statusSelect",type:"typeSelect",city:"cityInput"};const defaults={day:"today",source:"all",status:"all",type:"",city:""};document.getElementById(ids[key]).value=defaults[key];toggleCustomDateFields();loadAll();});
   let searchTimer;document.getElementById("cityInput")?.addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{renderActiveFilterChips();},250);});
@@ -4297,7 +4376,7 @@ async function openEventDetailModal(id) {
         ${ev.cross_region_assistance ? eventDetailLine("Mezikrajská výpomoc", "Potvrzena zdrojem nebo ručním ověřením") : ""}
         ${eventDetailLine("Kategorie", `${typeMeta(ev.event_type).label}${ev.is_jpo_event === false ? " · ostatní krizová událost" : " · JPO / HZS"}`)}
         ${ev.closure_inferred ? eventDetailLine("Vyhodnocení stavu", "Pravděpodobně ukončeno – starý záznam bez potvrzené aktivity. Čas ukončení není známý.") : ""}
-        <div class="eventDetailLine"><span>Délka</span><b>${durationHtml(ev)}</b></div>
+        ${ev.source==="stredocesky" ? `<div class="eventDetailLine"><span>Délka</span><b>${durationHtml(ev)}</b></div>` : ""}
         ${eventDetailLine(ev.editorial_alarm ? "Nejvyšší vyhlášený stupeň" : "Stupeň poplachu", alarmNumber(ev) ? ev.alarm_level_text || alarmDisplayShort[alarmNumber(ev)] : missingAlarmDisplayText(ev))}
         ${ev.editorial_alarm ? eventDetailLine("Poslední potvrzený stupeň podle HZS", ev.editorial_alarm.label) : ""}
         ${ev.editorial_alarm?.url ? '<div class="eventDetailLine"><span>Zdroj aktualizace stupně</span><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(ev.editorial_alarm.url)+'">HZS Středočeského kraje</a></div>' : ""}
@@ -4945,7 +5024,12 @@ document.getElementById("compactStatsLastLink")?.addEventListener("click",event=
   const id=event.currentTarget.dataset.eventId;if(id)openEventDetailModal(id);
 });
 document.getElementById("refreshBtn").addEventListener("click", () => loadAll());
-document.getElementById("applyBtn").addEventListener("click", () => { document.getElementById("mainFilters")?.classList.remove("isOpen");document.getElementById("filterToggleBtn")?.setAttribute("aria-expanded","false");loadAll(); });
+document.getElementById("applyBtn").addEventListener("click", () => {
+  document.getElementById("mainFilters").classList.remove("isOpen");
+  document.getElementById("filterToggleBtn").setAttribute("aria-expanded","false");
+  if (inFlight) eventRegionReloadPending=true;
+  else loadAll();
+});
 document.getElementById("resetBtn").addEventListener("click", () => { resetFilters(); loadAll(); });
 document.getElementById("exportCsvBtn").addEventListener("click", () => exportWithFilters("csv"));
 document.getElementById("exportPdfBtn").addEventListener("click", () => exportWithFilters("pdf"));

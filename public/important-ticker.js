@@ -48,6 +48,7 @@ export function startImportantTicker(doc=document, win=window) {
     panel.dataset.paused=String(paused);
     control.setAttribute('aria-pressed',String(paused));
     control.title=paused?'Spustit posun':'Pozastavit posun';
+    control.setAttribute('aria-label',control.title+' důležitých informací');
     control.querySelector('span').textContent=paused?'▶':'Ⅱ';
   }
   updateControl();
