@@ -3,7 +3,7 @@
   --fw-bg:#10141a; --fw-panel:#181d25; --fw-panel-raised:#202732;
   --fw-text:#f3f5f8; --fw-muted:#acb7c6; --fw-line:#303844; --fw-border:var(--fw-line);
   --fw-accent:#ff853e; --fw-active:#69deaf; --fw-radius:13px;
-  --gutter:max(clamp(14px,2.7vw,42px),calc((100vw - 1600px)/2));
+  --gutter:clamp(14px,2.7vw,42px);
 }
 
 /* Fit long source labels and align controls with the incident list. */
@@ -393,6 +393,73 @@ body .fwAppShell :is(.card,.workspaceContext,[id$="Card"]){scroll-margin-top:85p
   #fwMore .btn,#fwTools .btn{font-size:12px}
   .fwEngine{width:64%;top:58%}
   body .modal .modalBody{padding:12px}
+}
+/* Wide screens keep the same alignment across the header, filters and tables. */
+@media screen and (min-width:1280px){
+  :root{
+    --gutter:3vw;
+    --fw-body:clamp(14px,10px + .26vw,20px);
+    --fw-label:calc(var(--fw-body) - 1px);
+    --fw-title:calc(var(--fw-body) + 1px);
+    --fw-control:calc(var(--fw-body) * 2.85);
+    --fw-truck:clamp(535px,33vw,920px);
+  }
+  .fwMast{min-height:calc(var(--fw-body) * 5.2)}
+  .fwMast .fwBrand{width:clamp(210px,12.5vw,360px)}
+  .fwMast .fwPrimaryNav{gap:clamp(22px,2vw,58px)}
+  .fwMast .fwPrimaryNav button,#fwRegions .btn[data-event-region]{font-size:var(--fw-title)}
+  .fwAccount .fwSquare{width:var(--fw-control)}
+  .fwAccount button,.fwAccount .btn,#fwMore .btn,#fwTools .btn{
+    min-height:var(--fw-control);font-size:var(--fw-body)
+  }
+  .fwIcon{width:calc(var(--fw-body) * 1.3);height:calc(var(--fw-body) * 1.3)}
+  #importantTicker,#fwMajor,#shiftPanel .miniRow,#commandOverviewCard .v28KpiTile span{font-size:var(--fw-body)}
+  #importantTicker .importantTickerPause{min-height:2.55em;min-width:2.55em}
+  .importantTickerLabel,#fwMajor b,.fwFresh,#dataSourceSignal,#shiftPanel .miniSub,
+  #shiftPanel select,.fwSituation,#fwRegions .btn[data-count]:after{font-size:var(--fw-label)}
+  #shiftPanel .miniValue{font-size:var(--fw-title)}
+  #shiftPanel select{min-height:2.35em}
+  #workspaceContext{min-height:calc(var(--fw-truck) * .31);padding-block:14px}
+  .fwEngine{max-width:var(--fw-truck)}
+  #workspaceContext h1{font-size:clamp(45px,2.65vw,76px)}
+  #workspaceDescription{font-size:var(--fw-body)}
+  #commandOverviewCard .v28KpiTile b{font-size:calc(var(--fw-body) * 2.5)}
+  #statusPill{font-size:calc(var(--fw-body) - 2px)}
+  #fwRegions .btn[data-event-region]{min-height:calc(var(--fw-body) * 3.85)}
+  #fwRegions .eventRegionButtons{gap:clamp(24px,2.2vw,64px)}
+  #mainFilters .fwControls :is(select,.btn,.fwSearch,.fwExport summary){
+    height:var(--fw-control);min-height:var(--fw-control);font-size:var(--fw-body)
+  }
+  #mainFilters .fwControls #daySelect{width:11.5em}
+  #mainFilters .fwSearch{max-width:clamp(320px,23vw,740px)}
+  #mainFilters #cityInput,#mainFilters .filtersBody :is(select,input,.btn){font-size:var(--fw-body)}
+  #mainFilters .miniInlineControl span,#activeFilterChips .filterChip{font-size:var(--fw-label)}
+  body .tableWrap th,#eventsTableCard .tableWrap th{font-size:calc(var(--fw-body) - 2px)}
+  body .tableWrap td,#eventsTableCard .tableWrap td,body .card :is(.btn,select){font-size:var(--fw-body)}
+  #eventsTableCard .tableWrap :is(th,td){min-width:0;padding:.77em clamp(10px,1vw,36px)}
+  #eventsTableCard .tableWrap th{width:auto;white-space:nowrap}
+  #eventsTableCard .tableWrap .fwTime{width:9em;min-width:8em}
+  #eventsTableCard .tableWrap .adminOnly[aria-hidden=false]{display:table-cell}
+  #eventsTableCard .tableWrap :is(.fwDuration,.fwTime){padding-inline:.95em}
+  #eventsTableCard .tableWrap .fwKind{width:3.85em;padding-right:0}
+  #eventsTableCard .fwName{width:32%}
+  #eventsTableCard .fwCity{width:18%;overflow-wrap:anywhere}
+  #eventsTableCard:has(th.adminOnly[aria-hidden=false]) .fwName{width:29%}
+  #eventsTableCard:has(th.adminOnly[aria-hidden=false]) .fwCity{width:16%}
+  #eventsTableCard .fwName b,#eventsTableCard .fwCity b{font-size:var(--fw-title)}
+  #eventsTableCard .fwCity small,#eventsTableCard .fwState,#eventsTableCard .eventDetailBtn,
+  #eventsTableCard .alarmBadge,#eventsTableCard .carryoverBadge,#eventsTableCountInfo{font-size:var(--fw-label)}
+  #eventsTableCard .sourceBadge{font-size:calc(var(--fw-body) - 2px)}
+  #eventsTableCard .fwIncidentIcon{width:2.8em;height:2.8em}
+  #eventsTableCard .fwIncidentIcon .fwIcon{width:1.55em;height:1.55em}
+  #eventsTableCard .eventDetailBtn{padding:.55em .9em}
+  body .fwAppShell :is(.card,.workspaceContext,[id$="Card"]){scroll-margin-top:calc(var(--fw-body) * 6)}
+}
+@media screen and (min-width:1280px) and (max-width:1499px){
+  #eventsTableCard .tableWrap :is(th,td){padding-inline:9px}
+  #eventsTableCard .tableWrap .fwKind{padding-right:0}
+  #eventsTableCard .fwState{white-space:nowrap}
+  #eventsTableCard:has(th.adminOnly[aria-hidden=false]) .fwCity{width:13%}
 }
 @media print{
   .fwMast,#fwMore,.topbar,#importantTicker,.fwEngine,#fwMajor,#mainFilters,#fwRegions{display:none!important}
