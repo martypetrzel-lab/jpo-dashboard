@@ -50,6 +50,24 @@ const notices=[{
   sources:[
     {label:'RescueNavigator pro JSDH: aktualizace v komentáři provozovatele pod oznámením',url:'https://www.facebook.com/rescuenavigator/posts/pfbid02SRZoWLgQi749LDQYWQnGCZxqputvSAjYWrnozEdFEJ7sv8CkNRWJox3qs5nVUV9Hl'},
   ],
+},{
+  id:'cernosice-co2-2026-12-14',
+  sourceKind:'firewatch_notice',
+  kind:'notice',
+  source_label:'Redakce FireWatch CZ',
+  source_published_at:'2026-12-14T13:26:00Z',
+  tickerUntil:'2026-12-14T23:00:00Z',
+  title:'Černošice: evakuace zimního stadionu kvůli zvýšené koncentraci CO₂',
+  tickerText:'Černošice: kvůli zvýšené koncentraci CO₂ evakuovali hasiči ze zimního stadionu 52 lidí',
+  summary:[
+    'V pondělí 14. prosince dopoledne hasiči evakuovali ze zimního stadionu v Černošicích 44 dětí a osm dospělých. Mluvčí středočeských hasičů ČTK potvrdila, že naměřené hodnoty oxidu uhličitého překročily limit.',
+    'Záchranáři ošetřili osm dětí s lehkou nevolností a převezli je do nemocnic k dovyšetření. Hasiči prostory odvětrávali a koncentraci dál měřili. Příčina zvýšené koncentrace zatím nebyla potvrzena.',
+  ].join('\n'),
+  sources:[
+    {label:'Středočeský kraj: záznam zásahu',url:'https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/208954/'},
+    {label:'ČTK: vyjádření hasičů a záchranářů',url:'https://www.ceskenoviny.cz/zpravy/vic-nez-50-lidi-bylo-kvuli-oxidu-uhlicitemu-evakuovano-ze-stadionu-v-cernosicich/2915361'},
+    {label:'pozary.cz: průběh zásahu',url:'https://www.pozary.cz/clanek/311330-unik-oxidu-uhliciteho-na-zimnim-stadionu-v-cernosicich-si-vyzadal-evakuaci-desitek-deti/'},
+  ],
 }];
 
 export function listFirewatchNotices(now=Date.now()) {
