@@ -39,9 +39,9 @@ test('RescueNavigator login recovery appears only in its own ticker window',()=>
   assert.equal(ticker(end).length,0);
 });
 
-test('Černošice notice opens a sourced story and expires at midnight local time',()=>{
+test('Černošice notice leaves the ticker on editorial withdrawal but keeps the sourced story',()=>{
   const start=Date.parse('2026-12-14T13:26:00Z');
-  const end=Date.parse('2026-12-14T23:00:00Z');
+  const end=Date.parse('2026-12-14T18:03:53Z');
   const id='cernosice-co2-2026-12-14';
   const notice=listFirewatchNotices(start).find(x=>x.id===id);
   const ticker=time=>selectImportantTicker(listFirewatchNotices(time),[],time)
@@ -49,7 +49,9 @@ test('Černošice notice opens a sourced story and expires at midnight local tim
   assert.equal(ticker(start-1),undefined);
   assert.match(ticker(start).title,/52 lidí/);
   assert.equal(ticker(start).href,'/?view=dispatchStories&notice='+id);
+  assert.ok(ticker(end-1));
   assert.equal(ticker(end),undefined);
+  assert.ok(listFirewatchNotices(end).some(x=>x.id===id));
   assert.ok(notice.sources.some(x=>x.url.endsWith('/208954/')));
   assert.ok(notice.sources.some(x=>x.url.includes('ceskenoviny.cz')));
 });

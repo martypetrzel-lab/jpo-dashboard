@@ -56,7 +56,7 @@ const notices=[{
   kind:'notice',
   source_label:'Redakce FireWatch CZ',
   source_published_at:'2026-12-14T13:26:00Z',
-  tickerUntil:'2026-12-14T23:00:00Z',
+  tickerUntil:'2026-12-14T18:03:53Z',
   title:'Černošice: evakuace zimního stadionu kvůli zvýšené koncentraci CO₂',
   tickerText:'Černošice: kvůli zvýšené koncentraci CO₂ evakuovali hasiči ze zimního stadionu 52 lidí',
   summary:[
