@@ -461,6 +461,13 @@ body .fwAppShell :is(.card,.workspaceContext,[id$="Card"]){scroll-margin-top:85p
   #eventsTableCard .fwState{white-space:nowrap}
   #eventsTableCard:has(th.adminOnly[aria-hidden=false]) .fwCity{width:13%}
 }
+/* Label the top-right menu without changing how either menu button opens it. */
+.fwAccount .fwMoreToggle{width:auto;min-width:60px;flex-direction:column;gap:2px;padding:4px 5px}
+.fwAccount .fwMoreToggle span{font-size:11px;line-height:1.15;text-align:center}
+@media(max-width:510px){
+  .fwAccount .fwMoreToggle{width:48px;min-width:48px;gap:1px;padding:3px}
+  .fwAccount .fwMoreToggle .fwIcon{width:17px;height:17px}
+}
 @media print{
   .fwMast,#fwMore,.topbar,#importantTicker,.fwEngine,#fwMajor,#mainFilters,#fwRegions{display:none!important}
   body .fwAppShell{padding:0!important}
