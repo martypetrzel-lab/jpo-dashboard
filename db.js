@@ -1026,7 +1026,7 @@ export async function insertManualEvent(ev) {
       alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
       source_kind, source_note,
       lat, lon, geo_source, geo_note, geo_updated_at, geo_precision,
-      first_seen_at, last_seen_at
+      first_seen_at, last_seen_at, source, region, event_region, external_id, source_url, normalized_status, start_time_source, end_time_source
     )
     VALUES (
       $1,$2,$3,$4,
@@ -1040,7 +1040,7 @@ export async function insertManualEvent(ev) {
       CASE WHEN $20::double precision IS NULL OR $21::double precision IS NULL THEN NULL ELSE 'Ručně zadáno při vytvoření výjezdu' END,
       CASE WHEN $20::double precision IS NULL OR $21::double precision IS NULL THEN NULL ELSE NOW() END,
       CASE WHEN $20::double precision IS NULL OR $21::double precision IS NULL THEN NULL ELSE 'manual' END,
-      NOW(), NOW()
+      NOW(), NOW(), $22, $23, $23, $1, $3, $24, 'manual', CASE WHEN $11::text IS NULL THEN NULL ELSE 'manual' END
     )
     RETURNING *
     `,
@@ -1065,7 +1065,8 @@ export async function insertManualEvent(ev) {
       ev.statusSource || "manual",
       ev.sourceNote || "Ručně doplněno přes admin",
       ev.lat != null && String(ev.lat).trim() !== "" && Number.isFinite(Number(ev.lat)) ? Number(ev.lat) : null,
-      ev.lon != null && String(ev.lon).trim() !== "" && Number.isFinite(Number(ev.lon)) ? Number(ev.lon) : null
+      ev.lon != null && String(ev.lon).trim() !== "" && Number.isFinite(Number(ev.lon)) ? Number(ev.lon) : null,
+      ev.source || "stredocesky", ev.region || "Středočeský kraj", ev.normalizedStatus || (ev.isClosed ? "completed" : "active")
     ]
   );
 
@@ -1318,7 +1319,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
-const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch') OR normalized_status IS DISTINCT FROM 'unknown')";
+const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source_kind IS DISTINCT FROM 'manual' OR normalized_status IS DISTINCT FROM 'unknown') AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch') OR normalized_status IS DISTINCT FROM 'unknown')";
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.

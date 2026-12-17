@@ -1006,7 +1006,12 @@
               <option value="hazmat">Únik nebezpečných látek</option>
             </select>
 
-            <select id="manualCreateStatus" class="miniSelect">
+            <select id="manualCreateRegion" class="miniSelect" aria-label="Kraj ručně doplněného zásahu">
+              <option value="stredocesky">Středočeský kraj</option>
+              <option value="zlinsky">Zlínský kraj</option>
+            </select>
+            <select id="manualCreateStatus" class="miniSelect" aria-label="Stav zásahu">
+              <option value="unknown" selected>Stav nepotvrzen</option>
               <option value="open">Probíhá zásah</option>
               <option value="closed">Ukončená</option>
             </select>
@@ -1036,6 +1041,7 @@
             <input id="manualCreateLat" aria-label="Zeměpisná šířka" class="miniInput" type="number" step="0.000001" placeholder="Zeměpisná šířka" />
             <input id="manualCreateLon" aria-label="Zeměpisná délka" class="miniInput" type="number" step="0.000001" placeholder="Zeměpisná délka" />
 
+            <input id="manualCreateSourceUrl" class="miniInput span2" type="url" aria-label="Odkaz na zdroj" placeholder="Odkaz na veřejný zdroj (https://)" />
             <textarea id="manualCreateDetail" class="miniInput span2" rows="4" placeholder="Veřejný detail / poznámka k události"></textarea>
           </div>
 
@@ -1299,7 +1305,7 @@
   <script src="road-traffic-map.js?v=1"></script>
   <script type="module" src="/important-ticker.js?v=2"></script>
   <script src="live-tab.js?v=1"></script>
-  <script src="app.js?v=dashboard-1"></script>
+  <script src="app.js?v=manual-event-uncertain-1"></script>
 
   
 </div>
