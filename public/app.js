@@ -940,7 +940,6 @@ function regionComparisonDates(preset) {
 }
 
 function comparisonSourceLabel(r){
-  if(r.coverage==="manual")return "Jen ručně doplněné zásahy";
   if(r.coverage==="closed")return "Jen ukončené zásahy";
   if(r.coverage==="selected")return "Jen vybrané veřejné události";
   return "Veřejný přehled výjezdů";
@@ -980,7 +979,6 @@ function regionalRecordedTotal(r) {
 }
 
 function regionalChartNote(r){
-  if(r.coverage==="manual")return "jen ruční";
   if(r.coverage==="closed")return "jen ukončené";
   if(r.coverage==="selected")return "jen vybrané";
   return r.data_state==="available"?"":"částečná data";

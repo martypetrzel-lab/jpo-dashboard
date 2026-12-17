@@ -1021,11 +1021,11 @@ function drawProfessionalReportPdf(doc, row) {
   }
 }
 
-const REGION_COMPARISON = Object.freeze(Object.entries(mapRegionDefinitions)
+const REGION_COMPARISON = Object.freeze(Object.entries(mapRegionDefinitions).filter(([,item])=>item.coverage!=='manual')
   .map(([source,item])=>({
     source, name:source==='praha'?'Hlavní město Praha':item.label,
     coverage:item.coverage==='dispatch'?'dispatches':item.coverage,
-    coverage_note:item.coverage==='manual' ? 'Jen jednotlivé ručně ověřené zásahy, bez automatického příjmu.' : item.coverage==='selected'
+    coverage_note:item.coverage==='selected'
       ?'Vybrané události městského portálu, nikoli úplný seznam výjezdů HZS.'
       :item.coverage==='closed'
       ?'Zdroj zveřejňuje jen ukončené zásahy. Aktivní stav z něj nelze zjistit.'
@@ -1119,7 +1119,7 @@ function buildRegionComparison(currentRows, previousRows, { start, end, sourceSt
       station_data_available:region.source==='stredocesky',
       last_successful_import:last,first_successful_import:first,
       source_freshness:!last?'unknown':(+new Date(now)-Date.parse(last)>30*60_000?'stale':'fresh'),
-      data_state:daysWithImport>=periodDays?'available':all.total>0?'recorded':!last&&region.coverage!=='manual'?'awaiting_esp':'no_period_data',
+      data_state:daysWithImport>=periodDays?'available':all.total>0?'recorded':!last?'awaiting_esp':'no_period_data',
       has_period_data:hasPeriodData,comparison_available:comparisonAvailable,
       days_with_import:daysWithImport,previous_days_with_import:previousDaysWithImport
     };
