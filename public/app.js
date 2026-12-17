@@ -1674,7 +1674,8 @@ async function loadMapRegionOptions() {
 }
 
 function regionAwaitingFirstEsp(id) {
-  return mapCoverageById.get(id)?.lastSuccessAt===null;
+  const coverage=mapCoverageById.get(id);
+  return coverage?.coverage!=="manual" && coverage?.lastSuccessAt===null;
 }
 
 function mapCoverageText(id) {
