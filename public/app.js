@@ -1645,7 +1645,7 @@ async function loadMapRegionOptions() {
     for (const source of payload.regions) {
       if (!source || !/^[a-z0-9][a-z0-9_-]{0,48}$/.test(source.id) || typeof source.label!=="string" || !source.label.trim()) continue;
       const label=source.label.trim().slice(0,100);
-      const coverage=["dispatch","selected","closed"].includes(source.coverage) ? source.coverage : "selected";
+      const coverage=["dispatch","selected","closed","manual"].includes(source.coverage) ? source.coverage : "selected";
       const success=source.last_success_at==null ? source.last_success_at : Date.parse(source.last_success_at);
       mapCoverageById.set(source.id,{id:source.id,label,coverage,lastSuccessAt:Number.isFinite(success)?success:success===null?null:undefined});
       if (!Array.from(sources.options).some(option=>option.value===source.id)) {
@@ -1674,7 +1674,8 @@ async function loadMapRegionOptions() {
 }
 
 function regionAwaitingFirstEsp(id) {
-  return mapCoverageById.get(id)?.lastSuccessAt===null;
+  const coverage=mapCoverageById.get(id);
+  return coverage?.coverage!=="manual" && coverage?.lastSuccessAt===null;
 }
 
 function mapCoverageText(id) {
@@ -1682,6 +1683,7 @@ function mapCoverageText(id) {
   const source=mapCoverageById.get(id);
   if (!source) return "";
   const parts=[];
+  if (source.coverage==="manual") parts.push("Jen ručně ověřené zásahy, bez automatického zdroje.");
   if (source.coverage==="selected") parts.push("Vybrané veřejné události, ne úplný seznam výjezdů HZS.");
   if (source.coverage==="closed") parts.push("Zdroj zveřejňuje jen ukončené zásahy.");
   if (regionAwaitingFirstEsp(id)) parts.push("Čeká na první přenos z ESP.");
@@ -4739,7 +4741,9 @@ async function submitManualCreateEvent() {
       cityText: document.getElementById("manualCreateCity")?.value || "",
       placeText: document.getElementById("manualCreatePlace")?.value || "",
       eventType: document.getElementById("manualCreateType")?.value || "other",
-      statusMode: document.getElementById("manualCreateStatus")?.value || "open",
+      statusMode: document.getElementById("manualCreateStatus")?.value || "unknown",
+      source: document.getElementById("manualCreateRegion")?.value || "stredocesky",
+      sourceUrl: document.getElementById("manualCreateSourceUrl")?.value?.trim() || "",
       alarmLevel: document.getElementById("manualCreateAlarm")?.value || "",
       isMajorEvent: !!document.getElementById("manualCreateMajor")?.checked,
       startTimeIso: manualCreateToIso(document.getElementById("manualCreateStart")?.value || ""),
@@ -4759,7 +4763,7 @@ async function submitManualCreateEvent() {
     if (!r.ok || !j.ok) throw new Error(j.error || j.detail || "manual create failed");
 
     if (msg) msg.textContent = `Výjezd uložen. ID: ${j.id}`;
-    ["manualCreateTitle", "manualCreateCity", "manualCreatePlace", "manualCreateLat", "manualCreateLon", "manualCreateDetail"].forEach((id) => {
+    ["manualCreateTitle", "manualCreateCity", "manualCreatePlace", "manualCreateLat", "manualCreateLon", "manualCreateDetail", "manualCreateSourceUrl"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });

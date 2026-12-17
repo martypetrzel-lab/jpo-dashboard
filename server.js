@@ -18,10 +18,12 @@ const mapRegionDefinitions=Object.freeze({
   praha:{label:'Praha',coverage:'selected',log:['esp_region_praha','github_actions_praha_atom']},
   pardubicky:{label:'Pardubický kraj',coverage:'dispatch',log:['esp_region_pardubicky_detail','esp_region_pardubicky','github_actions_pardubicky_rss']},
   ...Object.fromEntries(Object.entries(regionalDispatchSources).map(([id,source])=>[id,{...source,coverage:source.coverage||'dispatch',log:['esp_region_'+id]}])),
+  zlinsky:{label:'Zlínský kraj',coverage:'manual',log:[]},
 });
 import {normalizeFeedTimestamp,hasTrustedStart,annotateEventTime,diagnoseTimes} from './time-model.js';
 import {createGeocoder, createGeocodeJobs, buildQueries, eventLocation, annotateEventGeo, publicEventGeo, diagnoseCoordinates, canImprove, insideCz} from './geocoding.js';
 import {espManagesRegion,getGeoCache,setGeoCache,reserveGeocodeRequest,getGeoAuditRows,applyGeoProposal,geoFingerprint,recordGeoFailure} from './db.js';
+import {resolveManualEventStatus} from './manual-event-status.js';
 import express from "express";
 import {createRateLimiter} from "./security.js";
 import http from "http";
@@ -1019,7 +1021,7 @@ function drawProfessionalReportPdf(doc, row) {
   }
 }
 
-const REGION_COMPARISON = Object.freeze(Object.entries(mapRegionDefinitions)
+const REGION_COMPARISON = Object.freeze(Object.entries(mapRegionDefinitions).filter(([,item])=>item.coverage!=='manual')
   .map(([source,item])=>({
     source, name:source==='praha'?'Hlavní město Praha':item.label,
     coverage:item.coverage==='dispatch'?'dispatches':item.coverage,
@@ -3491,14 +3493,13 @@ app.post("/api/admin/events/manual-create", requireAdmin, safeRoute(async (req, 
     const placeText = String(req.body?.placeText || req.body?.place_text || "").trim() || cityText;
     const eventType = String(req.body?.eventType || req.body?.event_type || classifyType(title) || "other").trim();
 
-    const statusMode = String(req.body?.statusMode || "open").toLowerCase();
-    const isClosed = statusMode === "closed";
-    const statusText = isClosed ? "ukončená" : "probíhá zásah";
-
-    const startTimeIso = parseManualIso(req.body?.startTimeIso || req.body?.pubDate) || new Date().toISOString();
-    const endTimeIso = isClosed
-      ? (parseManualIso(req.body?.endTimeIso) || new Date().toISOString())
-      : null;
+    const source = String(req.body?.source || "stredocesky");
+    if (!Object.hasOwn(mapRegionDefinitions, source)) return res.status(400).json({ ok:false, error:"invalid_manual_region" });
+    const time = resolveManualEventStatus(req.body, parseManualIso);
+    if (time.error) return res.status(400).json({ok:false, error:time.error});
+    const {isClosed,statusText,statusSource,normalizedStatus,startTimeIso,endTimeIso}=time;
+    const sourceUrl = String(req.body?.sourceUrl || "").trim();
+    if (sourceUrl && (sourceUrl.length > 2000 || !/^https:\/\/[^\s]+$/i.test(sourceUrl))) return res.status(400).json({ok:false, error:"invalid_manual_source_url"});
 
     const alarmLevelRaw = req.body?.alarmLevel;
     const alarmLevel = alarmLevelRaw === "" || alarmLevelRaw == null ? null : Number(alarmLevelRaw);
@@ -3512,7 +3513,7 @@ app.post("/api/admin/events/manual-create", requireAdmin, safeRoute(async (req, 
     const majorReason = String(req.body?.majorReason || "").trim()
       || (Number(alarmLevel || 0) >= 3 ? alarmLevelText : null);
 
-    const durationMin = computeManualDurationMin(startTimeIso, endTimeIso, isClosed);
+    const durationMin = endTimeIso ? computeManualDurationMin(startTimeIso, endTimeIso, isClosed) : null;
     const { lat, lon } = parseManualEventCoords(req.body?.lat, req.body?.lon);
 
     const manualDetailText = String(req.body?.manualDetailText || "").trim();
@@ -3521,7 +3522,8 @@ app.post("/api/admin/events/manual-create", requireAdmin, safeRoute(async (req, 
     await insertManualEvent({
       id,
       title,
-      link: `manual:${id}`,
+      link: sourceUrl || `manual:${id}`,
+      source, region: mapRegionDefinitions[source].label, normalizedStatus,
       pubDate: startTimeIso,
       placeText,
       cityText,
@@ -3536,7 +3538,7 @@ app.post("/api/admin/events/manual-create", requireAdmin, safeRoute(async (req, 
       alarmLevelText,
       isMajorEvent,
       majorReason,
-      statusSource: "manual",
+      statusSource,
       sourceNote: publicSafeManualSourceNote(),
       lat,
       lon
@@ -3545,7 +3547,7 @@ app.post("/api/admin/events/manual-create", requireAdmin, safeRoute(async (req, 
     if (manualDetailText) {
       await updateEventManualDetail(id, {
         manualDetailText,
-        manualDetailSource: "Ručně doplněno administrátorem"
+        manualDetailSource: sourceUrl || "Ručně doplněno administrátorem"
       });
     }
 
@@ -3892,7 +3894,7 @@ app.get('/api/regions', safeRoute(async(_req,res)=>{
     WHERE source=ANY($1::text[]) AND (error_text IS NULL OR error_text='') GROUP BY source`,[logs]);
   const seen=new Map(result.rows.map(row=>[row.source,new Date(row.time).getTime()]));
   const regions=Object.entries(mapRegionDefinitions).map(([id,item])=>{
-    const latest=Math.max(...item.log.map(key=>seen.get(key)||0));
+    const latest=Math.max(0,...item.log.map(key=>seen.get(key)||0));
     return {id,label:item.label,coverage:item.coverage,last_success_at:latest?new Date(latest).toISOString():null};
   });
   res.set('Cache-Control','public, max-age=30').json({ok:true,regions});
