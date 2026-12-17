@@ -18,25 +18,31 @@ test('dated editorial notice is independent of incident ingest and regional HZS 
   assert.equal((await feed.list('vysocina-kraj')).some(x=>x.sourceKind==='firewatch_notice'),false);
 });
 
-test('RescueNavigator is a distinct, expiring operational ticker notice',()=>{
-  const now=Date.parse('2026-12-11T15:00:00Z');
-  const find=time=>selectImportantTicker(listFirewatchNotices(time),[],time)
-    .find(row=>row.key==='notice:rescuenavigator-odstavka-2026-12-11');
-  assert.match(find(now).title,/preventivní odstávka.*nebyla napadena/);
-  assert.match(find(now).href,/notice=rescuenavigator-odstavka-2026-12-11$/);
-  assert.equal(find(Date.parse('2026-12-12T23:00:00Z')),undefined);
+test('RescueNavigator remains in the archive but is not in the ticker',()=>{
+  for (const date of ['2026-12-11T15:00:00Z','2026-12-13T10:00:00Z','2026-12-17T13:10:00Z']){
+    const now=Date.parse(date);
+    const news=listFirewatchNotices(now);
+    assert.ok(news.some(row=>row.id.startsWith('rescuenavigator')));
+    assert.equal(selectImportantTicker(news,[],now).some(row=>row.key.startsWith('notice:rescuenavigator')),false);
+  }
 });
 
-test('RescueNavigator login recovery appears only in its own ticker window',()=>{
-  const start=Date.parse('2026-12-13T09:27:00Z');
-  const end=Date.parse('2026-12-14T23:00:00Z');
-  const ticker=time=>selectImportantTicker(listFirewatchNotices(time),[],time)
-    .filter(row=>row.key.startsWith('notice:rescuenavigator'));
-  assert.equal(ticker(start-1).length,0);
-  assert.equal(ticker(start).length,1);
-  assert.match(ticker(start)[0].title,/přihlašování opět funkční/);
-  assert.match(ticker(start)[0].href,/notice=rescuenavigator-prihlaseni-2026-12-13$/);
-  assert.equal(ticker(end).length,0);
+test('the short regional status links to dated details and expires automatically',()=>{
+  const start=Date.parse('2026-12-17T13:08:00Z');
+  const end=Date.parse('2026-12-18T07:00:00Z');
+  const id='stav-krajskych-zdroju-2026-12-17';
+  const get=now=>selectImportantTicker(listFirewatchNotices(now),[],now).find(x=>x.key==='notice:'+id);
+  assert.equal(get(start-1),undefined);
+  assert.match(get(start).title,/Středočeský: aktuální.*Praha: částečně.*Podrobnosti/);
+  assert.ok(get(start).title.length<140);
+  assert.doesNotMatch(get(start).title,/ESP|RescueNavigator/i);
+  assert.equal(get(start).href,'/?view=dispatchStories&notice='+id);
+  assert.ok(get(end-1));
+  assert.equal(get(end),undefined);
+  const article=listFirewatchNotices(end).find(x=>x.id===id);
+  assert.match(article.summary,/preventivně odstaven.*kyberútokem/);
+  assert.match(article.summary,/příčina není potvrzená/i);
+  assert.doesNotMatch(article.summary,/\bESP\b|RescueNavigator/i);
 });
 
 test('Černošice notice leaves the ticker on editorial withdrawal but keeps the sourced story',()=>{
