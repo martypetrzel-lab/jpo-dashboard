@@ -3439,13 +3439,15 @@ function renderRegionalWeather(data) {
   if (summaryBox) {
     summaryBox.innerHTML = `
       <div class="regionalWeatherLead">
-        <b>${escapeHtml(summary.text || "Regionální počasí načteno.")}</b>
+        <b>${escapeHtml(!zones.length ? "Data o počasí nejsou dostupná." : summary.text || "Regionální počasí načteno.")}</b>
         <span>Zdroj: ${escapeHtml(data.source || "Open‑Meteo")} • období ${escapeHtml(data.period?.start || "")} – ${escapeHtml(data.period?.end || "")}</span>
       </div>
     `;
   }
 
-  if (highlightsBox) {
+  if (highlightsBox && !zones.length) highlightsBox.innerHTML = "";
+  if (detailBox && !zones.length) detailBox.innerHTML = "";
+  if (highlightsBox && zones.length) {
     const strongestWind = summary.strongestWind;
     const strongestRain = summary.strongestRain;
     const mostEvents = summary.mostEvents;
@@ -3618,6 +3620,7 @@ async function loadRegionalWeather() {
   const summary = document.getElementById("regionalWeatherSummary");
   const zones = document.getElementById("regionalWeatherZones");
   const detail = document.getElementById("regionalWeatherDetail");
+  const highlights = document.getElementById("regionalWeatherHighlights");
 
   try {
     if (btn) {
@@ -3628,6 +3631,7 @@ async function loadRegionalWeather() {
     if (summary) summary.innerHTML = `<div class="regionalWeatherLoading">Načítám počasí pro regiony Středočeského kraje…</div>`;
     if (zones) zones.innerHTML = "";
     if (detail) detail.innerHTML = "";
+    if (highlights) highlights.innerHTML = "";
 
     const r = await fetch(`/api/weather/regions/anomalies?days=${encodeURIComponent(days)}&_=${Date.now()}`, { cache: "no-store" });
     const j = await r.json();
@@ -3636,6 +3640,7 @@ async function loadRegionalWeather() {
 
     renderRegionalWeather(j.weather);
   } catch (e) {
+    renderRegionalWeather({ zones: [] });
     if (summary) summary.innerHTML = `<div class="err">Regionální počasí se nepodařilo načíst: ${escapeHtml(String(e.message || e))}</div>`;
   } finally {
     if (btn) {
@@ -3804,9 +3809,12 @@ function updateCommandOverview(items = [], stats = null) {
 
   if (weatherRisk && __regionalWeatherLastData?.summary?.highestRisk) {
     const z = __regionalWeatherLastData.summary.highestRisk;
-    weatherRisk.textContent = `Počasí: ${z.zoneName || "bez zvýšeného rizika"}`;
+    const coverage = __regionalWeatherLastData.coverage;
+    weatherRisk.textContent = coverage?.status === "partial"
+      ? `Počasí: ${coverage.available} z ${coverage.total} oblastí`
+      : `Počasí: ${z.zoneName || "bez zvýšeného rizika"}`;
   } else if (weatherRisk) {
-    weatherRisk.textContent = "Počasí: načítá se";
+    weatherRisk.textContent = __regionalWeatherLastData ? "Počasí: data nejsou dostupná" : "Počasí: načítá se";
   }
 }
 

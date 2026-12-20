@@ -1,3 +1,4 @@
+import { createRegionalWeatherCache, regionalWeatherCoverage, regionalWeatherSummaryText } from "./regional-weather-cache.js";
 import { startAndroidPush } from './android-push/sender.js';
 import { estimateEspBattery } from "./esp-battery.js";
 import { selectDispatchPlan } from "./dispatch-plan.js";
@@ -1362,7 +1363,7 @@ function buildStatsProPayload({ preset, currentRows, previousRows, range }) {
 // ======================
 
 const WEATHER_CACHE_TTL_MS = Math.max(5 * 60 * 1000, Number(process.env.FIREWATCH_WEATHER_CACHE_TTL_MS || 45 * 60 * 1000));
-const regionalWeatherCache = new Map();
+const fetchCachedZoneWeather = createRegionalWeatherCache({ load: fetchOpenMeteoZoneWeather, ttlMs: WEATHER_CACHE_TTL_MS });
 
 const FIREWATCH_WEATHER_ZONES = [
   {
@@ -1779,20 +1780,13 @@ async function fetchOpenMeteoZoneWeather(zone) {
     headers: { "User-Agent": "FireWatchCZ/2.1 regional-weather" }
   }, 12000);
 
-  if (!r.ok) throw new Error(`weather_provider_http_${r.status}`);
-  return await r.json();
-}
-
-async function fetchCachedZoneWeather(zone) {
-  const key = `zone:${zone.id}`;
-  const cached = regionalWeatherCache.get(key);
-  if (cached && (Date.now() - cached.at) < WEATHER_CACHE_TTL_MS) {
-    return { ...cached.data, _cached: true };
+  if (!r.ok) {
+    const error = new Error(`weather_provider_http_${r.status}`);
+    error.status = r.status;
+    error.retryAfter = r.headers.get("Retry-After");
+    throw error;
   }
-
-  const data = await fetchOpenMeteoZoneWeather(zone);
-  regionalWeatherCache.set(key, { at: Date.now(), data });
-  return { ...data, _cached: false };
+  return await r.json();
 }
 
 function buildZoneWeatherInsight(zone, weather, eventAgg) {
@@ -1960,7 +1954,7 @@ function buildZoneWeatherInsight(zone, weather, eventAgg) {
   };
 }
 
-function buildRegionalWeatherSummary(zones) {
+function buildRegionalWeatherSummary(zones, coverage) {
   const byWind = [...zones].sort((a, b) => Number(b.current?.gustKmh || 0) - Number(a.current?.gustKmh || 0))[0] || null;
   const byRain = [...zones].sort((a, b) => Number(b.current?.rainMm || 0) - Number(a.current?.rainMm || 0))[0] || null;
   const byEvents = [...zones].sort((a, b) => Number(b.events?.total || 0) - Number(a.events?.total || 0))[0] || null;
@@ -1969,7 +1963,7 @@ function buildRegionalWeatherSummary(zones) {
 
   const highRiskZones = zones.filter(z => Number(z.current?.risk?.score || 0) >= 51);
 
-  let text = "V regionech Středočeského kraje není aktuálně výrazná meteorologická anomálie.";
+  let text = "";
   if (highRiskZones.length) {
     text = `Aktuálně je zvýšené/střední riziko v ${highRiskZones.length} regionech. Nejvýraznější oblast: ${byRisk?.zoneName || "—"}.`;
   } else if (byWind && Number(byWind.current?.gustKmh || 0) >= 40) {
@@ -1979,7 +1973,7 @@ function buildRegionalWeatherSummary(zones) {
   }
 
   return {
-    text,
+    text: regionalWeatherSummaryText(coverage, text),
     strongestWind: byWind,
     strongestRain: byRain,
     mostEvents: byEvents,
@@ -1990,7 +1984,6 @@ function buildRegionalWeatherSummary(zones) {
 }
 
 async function buildRegionalWeatherPayload(days = 30) {
-  const now = new Date();
   const endIso=todayPragueISO();
   const start=new Date(endIso+"T00:00:00Z");
   start.setUTCDate(start.getUTCDate() - days + 1);
@@ -2009,11 +2002,12 @@ async function buildRegionalWeatherPayload(days = 30) {
       const eventAgg = eventAggMap.get(zone.id);
       zonePayloads.push(buildZoneWeatherInsight(zone, weather, eventAgg));
     } catch (e) {
-      console.warn("[regional-weather] zone failed", zone.id, e?.message || e);
+      if (!String(e?.message).endsWith("_cooldown")) console.warn("[regional-weather] zone failed", zone.id, e?.message || e);
       errors.push({ zoneId: zone.id, zoneName: zone.name, error: String(e?.message || e) });
     }
   }
 
+  const coverage = regionalWeatherCoverage(zonePayloads.length, FIREWATCH_WEATHER_ZONES.length);
   return {
     generatedAt: new Date().toISOString(),
     source: "Open-Meteo forecast API + FireWatchCZ events",
@@ -2023,7 +2017,8 @@ async function buildRegionalWeatherPayload(days = 30) {
       days
     },
     zones: zonePayloads,
-    summary: buildRegionalWeatherSummary(zonePayloads),
+    coverage,
+    summary: buildRegionalWeatherSummary(zonePayloads, coverage),
     errors
   };
 }
@@ -4143,6 +4138,7 @@ app.get("/api/weather/regions/:zoneId", safeRoute(async (req, res) => {
     const days = Math.max(7, Math.min(Number(req.query.days || 30), 31));
     const data = await buildRegionalWeatherPayload(days);
     const zone = data.zones.find(z => z.zoneId === String(req.params.zoneId));
+    if (!zone && data.errors.some(z => z.zoneId === req.params.zoneId)) return res.status(503).json({ ok: false, error: "zone_weather_unavailable" });
     if (!zone) return res.status(404).json({ ok: false, error: "zone_not_found" });
     res.json({ ok: true, zone, summary: data.summary, period: data.period, source: data.source });
   } catch (e) {
