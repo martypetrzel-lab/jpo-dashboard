@@ -163,6 +163,23 @@ async function download(url,fetcher){
   }
   return html+decoder.decode();
 }
+// Verified editorial addition from an official regional HZS channel (not a dispatch record).
+const semtinNews=Object.freeze({
+  url:'https://x.com/HZS_Pardubice/status/2134510262652653877',
+  region:'pardubicky-kraj',
+  published:'2026-12-20T04:44:38.556Z',
+  title:'Požár kamionů na odstavné ploše v Semtíně',
+  summary:[
+    'V neděli 20. prosince kolem jedné ráno začalo hořet na odstavné ploše v pardubickém Semtíně. Požár zasáhl pět kamionů s návěsy a dva osobní automobily.',
+    'Podle HZS na místě zasahovalo šest jednotek. Hasiči zastavili další šíření požáru, dohašování ztěžoval náklad ve dvou návěsech.',
+    'HZS předběžně odhadl škodu na více než 100 milionů korun. Citované zprávy neuvádějí stupeň poplachu ani přesný čas ukončení zásahu.',
+  ].join('\n'),
+  secondary:'https://www.irozhlas.cz/zpravy-domov/v-pardubicich-shorelo-pet-kamionu-a-dve-osobni-auta-skoda-presahla-100-milionu_2612200811_pta',
+});
+const semtinId=createHash('sha256').update(semtinNews.url).digest('hex').slice(0,32);
+function reviewedRegionalNews(r) {
+  return r.id===semtinId && r.url===semtinNews.url && r.region===semtinNews.region;
+}
 export async function ensureHzsNewsSchema(db) {
   await db.query(`CREATE TABLE IF NOT EXISTS hzs_regional_news (
     id text PRIMARY KEY, region text NOT NULL, url text NOT NULL UNIQUE,
@@ -170,6 +187,9 @@ export async function ensureHzsNewsSchema(db) {
     kind text NOT NULL, title text NOT NULL, summary text NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT NOW(), hidden boolean NOT NULL DEFAULT false
   )`);
+  await db.query(`INSERT INTO hzs_regional_news(id,region,url,source_published_at,source_modified_at,kind,title,summary)
+    VALUES($1,$2,$3,$4,$4,'fire',$5,$6) ON CONFLICT DO NOTHING`,
+    [semtinId,semtinNews.region,semtinNews.url,semtinNews.published,semtinNews.title,semtinNews.summary]);
 }
 export function makeHzsNews(db,{fetcher=fetch,now=Date.now}={}) {
   let running=false,cursor=0;
@@ -217,13 +237,19 @@ export function makeHzsNews(db,{fetcher=fetch,now=Date.now}={}) {
       return result;
     }finally{running=false;}
   }
-  async function list(region){
+  async function list(region,archive=false){
     const {rows}=await db.query(`SELECT id,region,url,kind,title,summary,source_published_at,source_modified_at
       FROM hzs_regional_news WHERE NOT hidden AND ($1::text IS NULL OR region=$1)
-        AND source_published_at>=NOW()-INTERVAL '30 days'
-      ORDER BY source_published_at DESC,id LIMIT 30`,[region??null]);
-    const regional=rows.filter(r=>hzsRegions.has(r.region)&&safePath(r.url,r.region)===r.url)
-      .map(r=>({...r,source_label:'HZS · '+hzsRegions.get(r.region).label}));
+        AND source_published_at>=NOW()-($2::int * INTERVAL '1 day')
+      ORDER BY source_published_at DESC,id LIMIT $3`,[region??null,archive?366:30,archive?500:30]);
+    const regional=rows.filter(r=>hzsRegions.has(r.region)&&(safePath(r.url,r.region)===r.url||reviewedRegionalNews(r)))
+      .map(r=>({...r,source_label:'HZS · '+hzsRegions.get(r.region).label,
+        ...(reviewedRegionalNews(r)?{sourceKind:'hzs_reviewed',related_sources:[{label:'ČTK / iROZHLAS',url:semtinNews.secondary}]}:{})}));
+    // If the same incident is later published on the official HZS web, prefer that article.
+    const webDuplicate=regional.some(r=>r.region===semtinNews.region&&r.id!==semtinId&&r.kind==='fire'&&
+      /kamion/.test(norm(r.title+' '+r.summary))&&/semtin|pardubic/.test(norm(r.title+' '+r.summary))&&
+      new Date(r.source_published_at).toISOString().slice(0,10)==='2026-12-20');
+    if(webDuplicate) return region ? regional.filter(r=>r.id!==semtinId) : [...listFirewatchNotices(now()),...regional.filter(r=>r.id!==semtinId)];
     return region ? regional : [...listFirewatchNotices(now()), ...regional];
   }
   async function hide(id){

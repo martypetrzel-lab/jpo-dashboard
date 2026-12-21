@@ -368,11 +368,11 @@ export function makeDispatchEditorial(db,{fetcher=fetch,autoFrom=null,allowOsov=
       ORDER BY first_seen_at DESC LIMIT 40`,[term]);
     return rows.map(visibleEntries);
   }
-  async function listPublic(id=null){
+  async function listPublic(id=null,archive=false){
     const {rows}=await db.query(`SELECT event_id,city_text,verified_alarm_level,published,published_at
       FROM dispatch_editorial JOIN events ON events.id=event_id
       WHERE published_at IS NOT NULL AND ($1::text IS NULL OR event_id=$1)
-      ORDER BY published_at DESC LIMIT 50`,[id]);
+      ORDER BY published_at DESC LIMIT $2`,[id,id?1:archive?500:50]);
     return rows.map(visibleEntries).filter(row=>row.published.length);
   }
   async function publish(id,{title,text,url,media,reviewed,revision=null}={}){

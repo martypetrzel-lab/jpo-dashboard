@@ -57,19 +57,41 @@
     ['hazmat','Únik nebezpečné látky'],['technical','Technická pomoc']]);
   const newsDay=new Intl.DateTimeFormat('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Prague'});
   const newsTime=new Intl.DateTimeFormat('cs-CZ',{hour:'numeric',minute:'2-digit',timeZone:'Europe/Prague'});
+  const monthKey=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'Europe/Prague'});
+  const monthLabel=new Intl.DateTimeFormat('cs-CZ',{year:'numeric',month:'long',timeZone:'Europe/Prague'});
+  function appendMonths(root,entries,openMonths){
+    const months=new Map();
+    for(const entry of entries.sort((a,b)=>b.at-a.at)){
+      const key=monthKey.format(entry.at);
+      if(!months.has(key))months.set(key,[]);
+      months.get(key).push(entry);
+    }
+    const initiallyOpen=!openMonths.size;
+    for(const [key,items] of months){
+      const bucket=el('details',null,'newsMonth'),head=el('summary',null,'newsMonthHeading');
+      if(!openMonths.has(key))openMonths.set(key,initiallyOpen&&key===months.keys().next().value);
+      bucket.open=openMonths.get(key);
+      bucket.addEventListener('toggle',()=>openMonths.set(key,bucket.open));
+      const label=monthLabel.format(items[0].at);
+      head.append(el('span',label[0].toLocaleUpperCase('cs-CZ')+label.slice(1)),el('span',String(items.length),'newsMonthCount'));
+      const grid=el('div',null,'hzsNewsGrid');
+      grid.append(...items.map(x=>x.card));bucket.append(head,grid);root.append(bucket);
+    }
+  }
+  const hzsMonths=new Map(), editorialMonths=new Map();
+
   let hzsSequence=0,hzsRows=[],hzsCount=0;
   const initialNotice=new URLSearchParams(location.search).get('notice');
   let noticeSection=null, noticeAnchorUsed=false;
   function renderNotices(rows){
     if(!noticeSection){
-      noticeSection=el('section');
-      noticeSection.setAttribute('aria-labelledby','firewatchNoticeHeading');
-      hzsSection.before(noticeSection);
+      noticeSection=el('details',null,'newsMonth newsNotices');
+      list.after(noticeSection);
     }
     noticeSection.replaceChildren();
     noticeSection.hidden=!rows.length;
     if(!rows.length)return;
-    const heading=el('h3','Provozní informace FireWatch');
+    const heading=el('summary','Provozní informace FireWatch','newsMonthHeading');
     heading.id='firewatchNoticeHeading';
     const grid=el('div',null,'hzsNewsGrid');
     for(const row of rows){
@@ -88,7 +110,7 @@
     noticeSection.append(heading,grid);
     if(!noticeAnchorUsed && initialNotice){
       const target=document.getElementById('notice-'+initialNotice);
-      if(target){noticeAnchorUsed=true;target.scrollIntoView();}
+      if(target){noticeSection.open=true;noticeAnchorUsed=true;target.scrollIntoView();}
     }
   }
   function showHzsCount(){
@@ -98,36 +120,35 @@
     if(!hzsList)return;
     hzsList.replaceChildren();
     hzsCount=0;
-    let group='',grid;
+    const entries=[];
     for(const row of hzsRows){
       if(hzsKind?.value&&hzsKind.value!==row.kind)continue;
       let url;
       try{url=new URL(row.url);}catch{continue;}
-      if(url.origin!=='https://hzscr.gov.cz'||url.username||url.password)continue;
+      const reviewed=row.sourceKind==='hzs_reviewed' && url.origin==='https://x.com' && /^\/HZS_Pardubice\/status\/\d+$/.test(url.pathname);
+      if((url.origin!=='https://hzscr.gov.cz'&&!reviewed)||url.username||url.password)continue;
       const published=new Date(row.source_published_at);
       if(!Number.isFinite(published.getTime()))continue;
-      const day=newsDay.format(published);
-      if(day!==group){
-        group=day;grid=el('div',null,'hzsNewsGrid');
-        hzsList.append(el('h4',day,'hzsNewsDay'),grid);
-      }
       const card=el('article',null,'hzsNewsCard');
       if(hzsKinds.has(row.kind))card.dataset.kind=row.kind;
       const tags=el('div',null,'hzsNewsTags');
       tags.append(el('span',hzsKinds.get(row.kind)||'Zásah','hzsNewsTag hzsNewsType'),
         el('span',String(row.source_label??'').replace(/^HZS · /,'')||'Krajský HZS','hzsNewsTag'));
-      const time=el('time','Zveřejněno v '+newsTime.format(published),'hint');time.dateTime=published.toISOString();
+      const time=el('time',newsDay.format(published)+' · '+newsTime.format(published),'hint');time.dateTime=published.toISOString();
       const [intro,...details]=String(row.summary??'').split('\n').map(v=>v.trim()).filter(Boolean);
       card.append(tags,el('h5',row.title,'hzsNewsTitle'),time);
       if(intro)card.append(el('p',intro,'hzsNewsIntro'));
       if(details.length){
-        const facts=el('div',null,'hzsNewsFacts'),items=el('ul');
+        const facts=el('details',null,'hzsNewsFacts'),items=el('ul');
         for(const detail of details)items.append(el('li',detail));
-        facts.append(el('strong','Co HZS uvedl'),items);
+        facts.append(el('summary','Podrobnosti zásahu'),items);
         card.append(facts);
       }
       const footer=el('div',null,'hzsNewsFooter');
       footer.append(link(url.href,'Původní zpráva HZS ↗',true));
+      for(const source of row.related_sources||[]){
+        try{if(new URL(source.url).protocol==='https:')footer.append(link(source.url,source.label+' ↗',true));}catch{}
+      }
       if(isAdmin)footer.append(btn('Skrýt zprávu',async()=>{
         if(!window.confirm('Skrýt tuto samostatnou zprávu HZS na FireWatch? Výjezdů se změna nedotkne.'))return;
         try{
@@ -136,15 +157,16 @@
           hzsStatus.textContent='Zpráva byla skryta.';
         }catch{hzsStatus.textContent='Zprávu se nepodařilo skrýt.';}
       }));
-      card.append(footer);grid.append(card);hzsCount++;
+      card.append(footer);entries.push({card,at:+published});hzsCount++;
     }
+    appendMonths(hzsList,entries,hzsMonths);
   }
   async function loadHzsNews(){
     if(!hzsSection||hzsSection.hidden)return;
     const seq=++hzsSequence;
     hzsStatus.textContent='Načítám zprávy HZS…';
     try{
-      const data=await api('/api/hzs-news'+(hzsRegion.value?'?region='+encodeURIComponent(hzsRegion.value):''));
+      const data=await api('/api/hzs-news?archive=1'+(hzsRegion.value?'&region='+encodeURIComponent(hzsRegion.value):''));
       if(seq!==hzsSequence)return;
       if(hzsRegion.options.length===1)for(const r of data.regions){
         const option=el('option',r.label);option.value=r.id;hzsRegion.append(option);
@@ -154,8 +176,8 @@
       showHzsCount();
     }catch{if(seq===hzsSequence)hzsStatus.textContent='Zprávy HZS se nepodařilo obnovit.';}
   }
-  hzsRegion?.addEventListener('change',()=>{hzsRows=[];renderHzsNews();void loadHzsNews();});
-  hzsKind?.addEventListener('change',()=>{renderHzsNews();showHzsCount();});
+  hzsRegion?.addEventListener('change',()=>{hzsMonths.clear();hzsRows=[];renderHzsNews();void loadHzsNews();});
+  hzsKind?.addEventListener('change',()=>{hzsMonths.clear();renderHzsNews();showHzsCount();});
   document.getElementById('hzsNewsRefresh')?.addEventListener('click',()=>void loadHzsNews());
 
   async function loadPublic(){
@@ -163,18 +185,26 @@
     const id=new URLSearchParams(location.search).get('story');
     list.textContent='Načítám zveřejněné zprávy…';
     try{
-      const data=await api('/api/dispatch-stories'+(id?'?event='+encodeURIComponent(id):''));
+      const data=await api('/api/dispatch-stories'+(id?'?event='+encodeURIComponent(id):'?archive=1'));
       if(seq!==publicLoad)return;
       list.replaceChildren();
       if(id)list.append(link('/?view=dispatchStories','← Všechny zprávy ze zásahů'));
       if(!data.items.length)list.append(el('p',id?'Tato zpráva není dostupná.':'Zatím nebyla zveřejněna žádná zpráva.','hint'));
+      const entries=[];
       for(const row of data.items){
-        const article=el('article',null,'dispatchStoryEntry');
+        const article=el('article',null,id?'dispatchStoryEntry':'hzsNewsCard');
         const lastAlarm=[...row.published].reverse().find(entry=>levels[entry.alarm_level]);
-        article.append(el('h3',row.published[0].title),
+        article.append(el('h3',row.published[0].title,'hzsNewsTitle'),
           el('p',[row.city_text,levels[row.verified_alarm_level]?(lastAlarm?'Nejvyšší: ':'')+levels[row.verified_alarm_level]:null,
             lastAlarm?'Poslední potvrzený HZS: '+levels[lastAlarm.alarm_level]:null].filter(Boolean).join(' · '),'hint'));
-        if(!id)article.append(link(storyUrl(row.event_id),'Odkaz na zprávu'));
+        if(!id){
+          const at=Date.parse(row.published_at||row.published.at(-1)?.at);
+          if(!Number.isFinite(at))continue;
+          const time=el('time',dates(at),'hint');time.dateTime=new Date(at).toISOString();
+          const footer=el('div',null,'hzsNewsFooter');
+          footer.append(link(storyUrl(row.event_id),'Otevřít zprávu →'));article.append(time,footer);
+          entries.push({card:article,at});continue;
+        }
         const timeline=el('ol',null,'dispatchTimeline');
         for(const entry of [...row.published].reverse()){
           const item=el('li');
@@ -183,6 +213,7 @@
         }
         article.append(timeline);list.append(article);
       }
+      if(!id)appendMonths(list,entries,editorialMonths);
     }catch{if(seq===publicLoad)list.textContent='Zprávy se nepodařilo načíst. Zkus obnovit stránku.';}
   }
   function field(form,label,tag,value,max){
@@ -328,6 +359,7 @@
   window.FireWatchStories={
     open(){
       if(hzsSection)hzsSection.hidden=new URLSearchParams(location.search).has('story');
+      if(noticeSection)noticeSection.hidden=Boolean(hzsSection?.hidden);
       void loadPublic();void loadQueue();void loadHzsNews();
     },
     auth(value){const changed=value!==isAdmin;isAdmin=value;admin.hidden=!value;if(changed)renderHzsNews();if(!value){++adminLoad;queue.replaceChildren();status.textContent='';pkrItems?.replaceChildren?.();if(pkrStatus)pkrStatus.textContent='';admin.open=false;}else if(changed)void loadQueue();}
