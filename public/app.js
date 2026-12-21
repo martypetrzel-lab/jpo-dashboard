@@ -1690,7 +1690,7 @@ function mapCoverageText(id) {
   else if (source.coverage==="selected") parts.push("Vybrané veřejné události, ne úplný seznam výjezdů HZS.");
   if (source.coverage==="closed") parts.push("Zdroj zveřejňuje jen ukončené zásahy.");
   if (regionAwaitingFirstEsp(id)) parts.push("Čeká na první přenos z ESP.");
-  else if (Number.isFinite(source.lastSuccessAt)) parts.push(`Poslední příjem ${source.fallback?"z mapy":"z ESP"}: ${formatDate(source.lastSuccessAt)}.`);
+  else if (Number.isFinite(source.lastSuccessAt)) parts.push(`Poslední ${source.fallback?"příjem z mapy":"přenos z ESP"}: ${formatDate(source.lastSuccessAt)}.`);
   return parts.length ? `${source.label}: ${parts.join(" ")}` : "";
 }
 
