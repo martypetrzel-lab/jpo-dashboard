@@ -1,4 +1,5 @@
 import {XMLParser, XMLValidator} from 'fast-xml-parser';
+import {plzenMunicipalityAt} from './plzen-municipality-grid.js';
 
 export const plzenFallbackSource='server_plzen_public_map';
 export const plzenMapKind='plzen_public_map';
@@ -66,7 +67,8 @@ export function parsePlzenPublicKml(raw,now=Date.now()) {
     const coords=['fire','traffic','hazmat','tech'].includes(type)&&parts.length>=2&&parts.length<=3&&
       lon>=12.25&&lon<=14.1&&lat>=48.9&&lat<=50.2
       ?[Math.round(lat*50)/50,Math.round(lon*50)/50]:[null,null];
-    rows.set(id,{id,title,type,reportedAt,lat:coords[0],lon:coords[1]});
+    const area=parts.length>=2&&parts.length<=3 ? plzenMunicipalityAt(lat,lon) : null;
+    rows.set(id,{id,title,type,reportedAt,lat:coords[0],lon:coords[1],...(area||{})});
   }
   if(points.length&&!rows.size)throw fail('invalid_kml_rows');
   return [...rows.values()];
@@ -96,17 +98,26 @@ export async function plzenEspRecovered(db) {
 }
 export async function storePlzenMapRows(db,rows) {
   if(!rows.length)return 0;
+  const payload=JSON.stringify(rows);
   const result=await db.query(`
-    INSERT INTO events(id,external_id,title,link,source_url,source,region,event_region,event_type,
+    INSERT INTO events(id,external_id,title,link,source_url,source,region,event_region,event_type,city_text,district_text,
       pub_date,reported_at,source_kind,source_note,is_jpo_event,status_text,status_source,source_status,
       normalized_status,is_closed,first_seen_status,first_seen_was_open,first_seen_at,last_seen_at,
       last_source_check_at,lat,lon,geo_source,geo_precision)
-    SELECT 'plzensky:'||x.id,x.id,x.title,$2,$2,'plzensky','Plzeňský kraj','Plzeňský kraj',x.type,
+    SELECT 'plzensky:'||x.id,x.id,x.title,$2,$2,'plzensky','Plzeňský kraj','Plzeňský kraj',x.type,x.city,x.district,
       x."reportedAt",x."reportedAt",$3,$3,TRUE,'Stav nepotvrzen','source_estimated_unknown','Stav nepotvrzen',
       'unknown',FALSE,'Stav nepotvrzen',FALSE,NOW(),NOW(),NOW(),x.lat,x.lon,
       CASE WHEN x.lat IS NOT NULL THEN $3 END, CASE WHEN x.lat IS NOT NULL THEN 'locality' END
-    FROM jsonb_to_recordset($1::jsonb) AS x(id text,title text,type text,"reportedAt" text,lat double precision,lon double precision)
-    ON CONFLICT(id) DO NOTHING`,[JSON.stringify(rows),plzenMapUrl,plzenMapKind]);
+    FROM jsonb_to_recordset($1::jsonb) AS x(id text,title text,type text,"reportedAt" text,lat double precision,lon double precision,city text,district text)
+    ON CONFLICT(id) DO NOTHING`,[payload,plzenMapUrl,plzenMapKind]);
+  await db.query(`
+    UPDATE events e SET city_text=COALESCE(NULLIF(e.city_text,''),x.city),
+      district_text=COALESCE(NULLIF(e.district_text,''),x.district)
+    FROM jsonb_to_recordset($1::jsonb) AS x(id text,city text,district text)
+    WHERE e.id='plzensky:'||x.id AND e.source_kind=$2 AND e.manual_status_override IS NULL
+      AND COALESCE(e.geo_source,'') NOT IN ('manual_event_edit','manual_event_create')
+      AND ((NULLIF(e.city_text,'') IS NULL AND x.city IS NOT NULL)
+        OR (NULLIF(e.district_text,'') IS NULL AND x.district IS NOT NULL))`,[payload,plzenMapKind]);
   return result.rowCount;
 }
 export async function fetchPlzenPublicKml(fetcher=fetch) {

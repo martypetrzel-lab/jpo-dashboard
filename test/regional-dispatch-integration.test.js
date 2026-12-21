@@ -65,13 +65,15 @@ test('Plzeň temporary source is never treated as active, never overwrites, and 
   const local=new Intl.DateTimeFormat('sv-SE',{
     timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
   }).format(new Date(fallbackAt));
-  const kml=`<kml><Document><Style><IconStyle/></Style><Placemark><name>POŽÁR</name><description><![CDATA[Čas vzniku: ${local}<br/><a href='https://portal.hzspk.cz/hzs-vyjezd?file=udalost&amp;id=${id}'>Informace</a>]]></description><Point><coordinates>13.12,49.76</coordinates></Point></Placemark></Document></kml>`;
+  const kml=`<kml><Document><Style><IconStyle/></Style><Placemark><name>POŽÁR</name><description><![CDATA[Čas vzniku: ${local}<br/><a href='https://portal.hzspk.cz/hzs-vyjezd?file=udalost&amp;id=${id}'>Informace</a>]]></description><Point><coordinates>13.377,49.747</coordinates></Point></Placemark></Document></kml>`;
   const receipt=await (await fetch(endpoint,{method:'POST',headers,body:kml})).json();
   assert.deepEqual(receipt,{ok:true,accepted:1,inserted:1});
   assert.equal(await storePlzenMapRows(pool,fallback),0);
   const latest=async(status='all')=>(await (await fetch(base+'/api/events?source=plzensky&status='+status)).json()).items;
   const [unconfirmed]=await latest();
   assert.equal(unconfirmed.normalized_status,'unknown');
+  assert.equal(unconfirmed.city_text,'Plzeň');
+  assert.equal(unconfirmed.district_text,'Plzeň-město');
   assert.equal(unconfirmed.end_time_iso,null);
   assert.equal(unconfirmed.geo_label,'Orientační oblast z veřejné mapy HZS');
   assert.equal((await latest('open')).length,0);
@@ -87,6 +89,8 @@ test('Plzeň temporary source is never treated as active, never overwrites, and 
   assert.equal(confirmed.normalized_status,'completed');
   assert.equal(confirmed.source_kind,'esp');
   assert.equal(confirmed.pub_date,nativeAt);
+  assert.equal(await storePlzenMapRows(pool,[{...fallback[0],city:'Klatovy',district:'Klatovy'}]),0);
+  assert.equal((await latest())[0].city_text,'Plzeň');
   assert.ok(await plzenEspRecovered(pool));
   assert.equal((await region()).coverage,'closed');
   assert.equal((await (await fetch(endpoint,{headers})).json()).enabled,false);
