@@ -141,7 +141,7 @@ function alarmFollowup(row, alarms) {
 export function formatFacebookDaily(day,rows,{baseline=null,alarms=new Map()}={}){
   const incidents=new Map(),continued=new Map();
   for(const row of rows){
-    if(row?.id&&row.is_jpo_event!==false&&Object.hasOwn(labels,row.source)&&row.source_kind!=='manual'){
+    if(row?.id&&row.is_jpo_event!==false&&Object.hasOwn(labels,row.source)&&row.source_kind!=='manual'&&row.source_kind!=='plzen_public_map'){
       if(row.carryover===true){
         if(gradeName(row.verified_alarm_level)&&publicCity(row)&&incidentSummary(row))continued.set(String(row.id),row);
       }else incidents.set(String(row.id),row);
@@ -289,7 +289,7 @@ export async function readFacebookDailyRows(pool,day,today){
         ${eventDaySQL} AS event_day
       FROM events
       WHERE is_jpo_event IS DISTINCT FROM false
-        AND source_kind IS DISTINCT FROM 'manual'
+        AND source_kind IS DISTINCT FROM 'manual' AND source_kind IS DISTINCT FROM 'plzen_public_map'
     )
     SELECT id,source,source_kind,event_type,is_jpo_event,city_text,district_text,subtype,title,
       verified_alarm_level,event_day::text,(event_day<$1::date) AS carryover

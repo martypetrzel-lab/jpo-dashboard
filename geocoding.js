@@ -182,7 +182,7 @@ export function annotateEventGeo(event) {
   else if(!precision)reason='unverified_legacy';
   const reliable=inside(event.lat,event.lon) && !reason && !!ranks[precision];
   return {...event,district_text:context.district,geo_municipality:context.municipality,geo_locality:context.locality,geo_detail:context.detail,geo_precision:precision || 'failed',geo_reliable:reliable,geo_failure_reason:reason,
-    geo_label:reliable ? (precision==='district'?'Přibližná poloha – městská část':precision==='municipality'?'Přibližná poloha – střed obce':precision==='locality'?'Přibližná poloha – část obce':precision==='manual'?'Ručně určená poloha':event.geo_source==='regional_public_source'?'Poloha zveřejněná zdrojem':'Přesná poloha') : 'Poloha na mapě nebyla spolehlivě určena.'};
+    geo_label:reliable ? (event.geo_source==='plzen_public_map'?'Orientační oblast z veřejné mapy HZS':precision==='district'?'Přibližná poloha – městská část':precision==='municipality'?'Přibližná poloha – střed obce':precision==='locality'?'Přibližná poloha – část obce':precision==='manual'?'Ručně určená poloha':event.geo_source==='regional_public_source'?'Poloha zveřejněná zdrojem':'Přesná poloha') : 'Poloha na mapě nebyla spolehlivě určena.'};
 }
 // Keep repair diagnostics separate. Public views can use a verified geographic
 // reference without copying, relabeling or updating any historical incident point.

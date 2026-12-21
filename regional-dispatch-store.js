@@ -24,7 +24,7 @@ export async function saveRegionalDispatchSnapshot(region, label, rows) {
     for(const row of rows) {
       const id=region+':'+row.externalId;
       seen.push(id);
-      const old=(await db.query('SELECT is_closed, manual_status_override, normalized_status, content_hash, source_updated_at, reconciliation_error FROM events WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      const old=(await db.query('SELECT is_closed, manual_status_override, normalized_status, content_hash, source_updated_at, reconciliation_error, source_kind FROM events WHERE id=$1 FOR UPDATE',[id])).rows[0];
       const changedAt=row.sourceUpdatedAt||null;
       // A late replay must not reopen an explicitly completed incident.
       if(old && ((changedAt && old.source_updated_at && Date.parse(changedAt)<Date.parse(old.source_updated_at)) ||
@@ -53,15 +53,16 @@ export async function saveRegionalDispatchSnapshot(region, label, rows) {
       },db);
       const coord=Number.isFinite(row.lat)&&Number.isFinite(row.lon)&&row.lat>=48.5&&row.lat<=51.1&&row.lon>=12&&row.lon<=18.9;
       await db.query(`UPDATE events SET
-        reported_at=$2, normalized_status=COALESCE(manual_status_override,$3), source_status=$4,
+        reported_at=$2::text, pub_date=CASE WHEN $10 THEN $2::text ELSE pub_date END,
+        normalized_status=COALESCE(manual_status_override,$3), source_status=$4,
         subtype=$5, district_text=$6, responding_units=COALESCE($7::jsonb,responding_units),
         reconciliation_error=NULL, last_source_check_at=NOW(),
-        lat=CASE WHEN geo_source IS NULL AND (lat IS NULL OR lon IS NULL) AND $8::double precision IS NOT NULL THEN $8 ELSE lat END,
-        lon=CASE WHEN geo_source IS NULL AND (lat IS NULL OR lon IS NULL) AND $9::double precision IS NOT NULL THEN $9 ELSE lon END,
-        geo_source=CASE WHEN geo_source IS NULL AND (lat IS NULL OR lon IS NULL) AND $8::double precision IS NOT NULL THEN 'regional_public_source' ELSE geo_source END,
-        geo_precision=CASE WHEN geo_source IS NULL AND (lat IS NULL OR lon IS NULL) AND $8::double precision IS NOT NULL THEN 'exact' ELSE geo_precision END
+        lat=CASE WHEN (geo_source='plzen_public_map' OR (geo_source IS NULL AND (lat IS NULL OR lon IS NULL))) AND $8::double precision IS NOT NULL THEN $8 ELSE lat END,
+        lon=CASE WHEN (geo_source='plzen_public_map' OR (geo_source IS NULL AND (lat IS NULL OR lon IS NULL))) AND $9::double precision IS NOT NULL THEN $9 ELSE lon END,
+        geo_source=CASE WHEN (geo_source='plzen_public_map' OR (geo_source IS NULL AND (lat IS NULL OR lon IS NULL))) AND $8::double precision IS NOT NULL THEN 'regional_public_source' ELSE geo_source END,
+        geo_precision=CASE WHEN (geo_source='plzen_public_map' OR (geo_source IS NULL AND (lat IS NULL OR lon IS NULL))) AND $8::double precision IS NOT NULL THEN 'exact' ELSE geo_precision END
         WHERE id=$1`,[id,row.reportedAt,row.status,statusText,row.subtype||null,row.district||null,
-          Array.isArray(row.respondingUnits)?JSON.stringify(row.respondingUnits):null,coord?row.lat:null,coord?row.lon:null]);
+          Array.isArray(row.respondingUnits)?JSON.stringify(row.respondingUnits):null,coord?row.lat:null,coord?row.lon:null,old?.source_kind==='plzen_public_map']);
       if(old)updated++;else inserted++;
     }
     // Losing an item from a valid rolling window does not prove closure.

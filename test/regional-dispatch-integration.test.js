@@ -50,3 +50,33 @@ test('new regional ingest is ESP-only, updates from source and never infers an e
   assert.equal(records.regions.find(row=>row.id==='praha').coverage,'selected');
   assert.equal((await post([])).status,200);
 });
+
+test('Plzeň temporary source is never treated as active, never overwrites, and yields to recovered ESP',async()=>{
+  const {storePlzenMapRows,plzenEspRecovered,plzenFallbackSource}=await import('../plzen-public-fallback.js');
+  const id='455186032',url='/api/ingest/esp/feed/plzensky';
+  const fallbackAt=new Date(Date.now()-120_000).toISOString(),nativeAt=new Date(Date.now()-110_000).toISOString();
+  const fallback=[{id,title:'Požár z mapy',type:'fire',reportedAt:fallbackAt,lat:49.76,lon:13.12}];
+  assert.equal(await storePlzenMapRows(pool,fallback),1);
+  assert.equal(await storePlzenMapRows(pool,fallback),0);
+  const latest=async(status='all')=>(await (await fetch(base+'/api/events?source=plzensky&status='+status)).json()).items;
+  const [unconfirmed]=await latest();
+  assert.equal(unconfirmed.normalized_status,'unknown');
+  assert.equal(unconfirmed.end_time_iso,null);
+  assert.equal(unconfirmed.geo_label,'Orientační oblast z veřejné mapy HZS');
+  assert.equal((await latest('open')).length,0);
+  assert.equal(await plzenEspRecovered(pool),false);
+  await pool.query("INSERT INTO ingest_log (source,source_kind,received_count,accepted_count,new_count,updated_count) VALUES($1,'plzen_public_map',1,1,1,0)",[plzenFallbackSource]);
+  const region=async()=>(await (await fetch(base+'/api/regions')).json()).regions.find(r=>r.id==='plzensky');
+  assert.equal((await region()).source_mode,'temporary_public_map');
+  const response=await fetch(base+url,{method:'POST',headers:{'X-ESP-Key':process.env.ESP_API_KEY,'Content-Type':'text/plain'},
+    body:JSON.stringify([{id:Number(id),typId:3100,stavId:510,kraj:{id:43},obec:'Plzeň',casOhlaseni:nativeAt}])});
+  const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.updated,1);
+  assert.equal(await storePlzenMapRows(pool,fallback),0);
+  const [confirmed]=await latest();
+  assert.equal(confirmed.id,'plzensky:'+id);
+  assert.equal(confirmed.normalized_status,'completed');
+  assert.equal(confirmed.source_kind,'esp');
+  assert.equal(confirmed.pub_date,nativeAt);
+  assert.ok(await plzenEspRecovered(pool));
+  assert.equal((await region()).coverage,'closed');
+});
