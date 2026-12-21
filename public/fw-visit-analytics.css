@@ -21,3 +21,22 @@
 #fw-visit-analytics button:focus-visible, #fw-visit-analytics a:focus-visible { outline: 2px solid #f0ad93; outline-offset: 3px; }
 #fw-visit-analytics > button { display: block; margin-left: auto; }
 #fw-visit-analytics .fw-analytics-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* A balanced first-visit choice. Neither action is styled as preferred. */
+#fw-visit-analytics-panel {
+  position: fixed; inset: 0; margin: auto;
+  width: min(475px, calc(100vw - 32px)); max-width: none;
+  max-height: calc(100dvh - 32px); overflow: auto;
+  padding: clamp(18px, 5vw, 26px); text-align: left;
+}
+#fw-visit-analytics-panel::backdrop { background: rgb(7 12 20 / 72%); }
+#fw-visit-analytics-panel h2 { font-size: 19px; margin-bottom: 10px; }
+#fw-visit-analytics-panel p { margin-bottom: 9px; }
+#fw-visit-analytics-panel .fw-analytics-actions {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px;
+}
+#fw-visit-analytics-panel button { min-height: 44px; }
+@media (max-width: 430px) {
+  #fw-visit-analytics-panel .fw-analytics-actions { grid-template-columns: minmax(0, 1fr); }
+}
+#fw-visit-analytics-panel .fw-analytics-links { display: flex; flex-wrap: wrap; gap: 5px 14px; }
+body:has(#fw-visit-analytics-panel:modal) { overflow: hidden; }
