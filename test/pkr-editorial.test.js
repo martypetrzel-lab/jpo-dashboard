@@ -75,7 +75,7 @@ test('poll serializes bounded official requests, persists throttle, stores evide
  } finally {await db.close();}
 });
 
-test('official ID and exact ESP source revision are required; only alarm fields change',async()=>{
+test('PKR minute matches ESP seconds with official ID proof; only alarm fields change',async()=>{
  const db=new PGlite(),source='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/208480/';
  try {
   await db.exec(`CREATE TABLE events (
@@ -85,7 +85,7 @@ test('official ID and exact ESP source revision are required; only alarm fields 
     is_closed bool,duration_seconds int,lat float
   );`);
   const necin='požár - průmyslové objekty, sklady - Nečín';
-  const date='2026-12-09T16:45:00.000Z';
+  const date='2026-12-09T16:45:01.000Z';
   await db.query(`INSERT INTO events VALUES ('RSS_FEED_208480','stredocesky','esp',TRUE,$1,$2,'Nečín','okres Příbram',$3,
     '2026-12-09T15:40:07Z',0,NULL,NULL,FALSE,NULL,FALSE,600,49)`,[source,necin,date]);
   const htmlRow=row({text:necin,city:'Nečín<br>okres Příbram',date:'9. prosince 2026, 17:45',status:'probíhá zásah'});
@@ -100,6 +100,11 @@ test('official ID and exact ESP source revision are required; only alarm fields 
   await db.exec("DELETE FROM events WHERE id='RSS_FEED_9999'");
   assert.equal(await applyPkrAlarm(db,record,{fetchDetail:async()=>detail.replace('208480','9999')}),null);
   assert.equal(await applyPkrAlarm(db,record,{fetchDetail:async()=>detail.replace('II.','III.')}),null);
+  assert.equal(await applyPkrAlarm(db,record,{fetchDetail:async()=>{
+    await db.query("UPDATE events SET source_updated_at='2026-12-09T16:45:07.000Z'");
+    return detail;
+  }}),null);
+  await db.query('UPDATE events SET source_updated_at=$1',[date]);
   const updated=await applyPkrAlarm(db,record,{fetchDetail:async url=>{assert.equal(url,source);return detail;}});
   assert.equal(updated.alarm_level,2);
   assert.equal(updated.major_reason.includes(source),true);

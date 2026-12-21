@@ -6,6 +6,7 @@ import { makeEspRoadTraffic } from "./road-traffic.js";
 import { makeDispatchEditorial, EDITORIAL_WEB_ROLLOUT } from './dispatch-editorial.js';
 import { applyVerifiedNecinCorrection, makePkrEditorial } from './pkr-editorial.js';
 import { hzsRegions, makeHzsNews } from "./hzs-news.js";
+import { parseTickerNotice, readTickerNotice, tickerSettingKey } from './ticker-notice.js';
 import { makeFacebookDaily } from './facebook-daily.js';
 import { markVerifiedAlarm, parseAlarmOnly } from "./alarm-only.js";
 import {inferStaleActivities} from './stale-activity.js';
@@ -3637,6 +3638,20 @@ app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
   res.json({ok:true,items:await editorial.listPublic(id)});
 }));
 const hzsNews=makeHzsNews(pool);
+app.get('/api/ticker-notice',safeRoute(async(_req,res)=>{
+  const {active,text,until}=readTickerNotice(await getSetting(tickerSettingKey));
+  res.set('Cache-Control','no-store').json({ok:true,items:active?[{text,until}]:[]});
+}));
+app.get('/api/admin/ticker-notice',requireAdmin,safeRoute(async(_req,res)=>{
+  res.set('Cache-Control','no-store').json({ok:true,...readTickerNotice(await getSetting(tickerSettingKey))});
+}));
+app.put('/api/admin/ticker-notice',requireAdmin,safeRoute(async(req,res)=>{
+  if (!req.is('application/json')) return res.status(415).json({ok:false,error:'json_required'});
+  const notice=parseTickerNotice(req.body);
+  if(!notice)return res.status(400).json({ok:false,error:'invalid_ticker_notice'});
+  await setSetting(tickerSettingKey,JSON.stringify(notice));
+  res.set('Cache-Control','no-store').json({ok:true,...readTickerNotice(JSON.stringify(notice))});
+}));
 app.get("/api/hzs-news",safeRoute(async(req,res)=>{
   const region=req.query.region??null;
   if(region!==null&&!hzsRegions.has(region))return res.status(400).json({ok:false,error:'unknown_hzs_region'});

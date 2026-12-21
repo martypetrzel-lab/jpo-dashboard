@@ -6,7 +6,7 @@ const clean = (value, limit=180) => typeof value === 'string' ? value.replace(/[
 const time = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const current = (value, since, now) => Number.isFinite(value) && value >= since && value <= now;
 
-export function selectImportantTicker(news, events, now=Date.now()) {
+export function selectImportantTicker(news, events, now=Date.now(), manual=null) {
   const notices = [];
   for (const row of Array.isArray(news) ? news : []) {
     if (row?.sourceKind !== 'firewatch_notice') continue;
@@ -33,7 +33,9 @@ export function selectImportantTicker(news, events, now=Date.now()) {
     incidents.push({key:'event:'+id,label:levels[level],title:kind+' · '+city,href,level,at});
   }
   incidents.sort((a,b)=>b.level-a.level||b.at-a.at);
-  return [...new Map([...notices,...incidents].map(x=>[x.key,x])).values()].slice(0,5);
+  const manualTitle=clean(manual?.text);
+  const primary=manualTitle && time(manual?.until)>now ? [{key:'manual',label:'Provoz',title:manualTitle}] : [];
+  return [...new Map([...primary,...notices,...incidents].map(x=>[x.key,x])).values()].slice(0,5);
 }
 
 export function startImportantTicker(doc=document, win=window) {
@@ -59,9 +61,9 @@ export function startImportantTicker(doc=document, win=window) {
   });
   const piece=(row,copy)=>{
     const li=doc.createElement('li');
-    const link=doc.createElement(copy?'span':'a');
+    const link=doc.createElement(copy||!row.href?'span':'a');
     link.className='importantTickerLink';
-    if (!copy) link.href=row.href;
+    if (!copy&&row.href) link.href=row.href;
     const tag=doc.createElement('span');
     tag.className='importantTickerTag';
     tag.textContent=row.label;
@@ -84,8 +86,8 @@ export function startImportantTicker(doc=document, win=window) {
     if(doc.hidden||busy)return;
     busy=true;
     try{
-      const [news,events]=await Promise.all([get('/api/hzs-news'),get('/api/events?status=open&limit=35')]);
-      const rows=selectImportantTicker(news,events);
+      const [news,events,[manual]]=await Promise.all([get('/api/hzs-news'),get('/api/events?status=open&limit=35'),get('/api/ticker-notice')]);
+      const rows=selectImportantTicker(news,events,Date.now(),manual);
       const signature=JSON.stringify(rows);
       if(signature!==previous){
         items.replaceChildren(...rows.map(row=>piece(row,false)));
@@ -97,6 +99,7 @@ export function startImportantTicker(doc=document, win=window) {
     }finally{busy=false;}
   }
   doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)void refresh();});
+  doc.addEventListener('firewatch:ticker-changed',()=>void refresh());
   win.setInterval(refresh,60000);
   void refresh();
 }

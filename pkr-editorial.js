@@ -63,15 +63,17 @@ export function parsePkrAlarmRows(html,level,now=new Date()) {
   return [...out.values()];
 }
 
-// The portal's list has no event ID. Match the exact source revision from
-// the ESP, then verify the grade on the official ID-specific page.
+// PKR renders minutes; ESP preserves seconds. Use a unique candidate
+// from that UTC minute, then independently verify the exact official ID.
 export async function applyPkrAlarm(db,row,{fetchDetail}={}) {
-  const {rows}=await db.query(`SELECT id,source_url,alarm_level,verified_alarm_level FROM events
+  if(!/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(row.updated_at))return null;
+  const {rows}=await db.query(`SELECT id,source_url,source_updated_at,alarm_level,verified_alarm_level FROM events
     WHERE source='stredocesky' AND source_kind='esp' AND is_jpo_event IS TRUE
-      AND title=$1 AND city_text=$2 AND source_updated_at=$3 LIMIT 2`,
-  [row.title,row.city,row.updated_at]);
+      AND title=$1 AND city_text=$2 AND LEFT(source_updated_at,17)=$3 LIMIT 2`,
+  [row.title,row.city,row.updated_at.slice(0,17)]);
   if(rows.length!==1)return null;
   const event=rows[0], id=/^RSS_FEED_(\d+)$/.exec(event.id)?.[1];
+  if(!/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:[0-5]\d(?:\.\d{1,3})?Z$/.test(event.source_updated_at))return null;
   if(!id||Number(event.verified_alarm_level)>=row.level||Number(event.alarm_level)>row.level)return null;
   const url='https://pkr.kr-stredocesky.cz/pkr/zasahy-jpo/'+id+'/';
   if(event.source_url!==url)return null;
@@ -81,7 +83,7 @@ export async function applyPkrAlarm(db,row,{fetchDetail}={}) {
   const records=parsePkrAlarmRows(html,row.level,new Date(row.updated_at));
   if(records.length!==1||records[0].key!==row.key)return null;
   const patch=parseAlarmOnly({alarmLevel:row.level,reason:'Ověřeno na portálu Středočeského kraje: '+url});
-  return markVerifiedAlarm(db,event.id,patch,{sourceRevision:row.updated_at});
+  return markVerifiedAlarm(db,event.id,patch,{sourceRevision:event.source_updated_at});
 }
 
 // Explicit, ID-specific correction verified in both official PKR and ESP;

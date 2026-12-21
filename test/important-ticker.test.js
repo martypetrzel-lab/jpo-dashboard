@@ -69,3 +69,13 @@ test('top ticker assets are included and reduced motion disables scrolling anima
   assert.match(css,/prefers-reduced-motion:reduce[\s\S]*animation:none/);
   assert.match(css,/translateX\(-50%\)/);
 });
+
+test('manual operational notice appears first without a false detail link and expires',()=>{
+  const manual={text:'Výpadek části zdrojů',until:past(-20)};
+  const [first,second,third]=selectImportantTicker([notice],[active],now,manual);
+  assert.equal(first.title,manual.text);
+  assert.equal(first.href,undefined);
+  assert.equal(second.key,'notice:verified_notice');
+  assert.match(third.key,/^event:/);
+  assert.equal(selectImportantTicker([],[],now,{...manual,until:past(0)}).length,0);
+});

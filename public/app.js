@@ -5652,6 +5652,7 @@ async function adminLoadAll() {
     msg("adminUsersMsg", `Chyba: ${String(e.message || e)}`, false);
   }
 
+  void loadAdminTicker();
   // settings
   try {
     const r2 = await apiFetch("/api/admin/settings", { method: "GET" });
@@ -5739,6 +5740,48 @@ async function adminPatchUser(id, patch) {
     msg("adminUsersMsg", `Chyba: ${String(e.message || e)}`, false);
   }
 }
+
+const adminTickerForm = document.getElementById("adminTickerForm");
+let adminTickerBusy = false;
+function showAdminTicker(data) {
+  document.getElementById("adminTickerText").value = data.text;
+  const until = data.until && new Date(data.until).toLocaleString("cs-CZ", {timeZone:"Europe/Prague"});
+  document.getElementById("adminTickerStatus").textContent = data.active
+    ? "Zveřejněno do " + until + " (čas v ČR)." : "Ruční oznámení není v liště viditelné.";
+  document.getElementById("adminTickerPublish").disabled = false;
+  document.getElementById("adminTickerDisable").disabled = !data.active;
+}
+async function loadAdminTicker() {
+  if (!adminTickerForm || adminTickerBusy) return;
+  adminTickerBusy = true;
+  try {
+    const response = await apiFetch("/api/admin/ticker-notice", {cache:"no-store"});
+    if (!response.ok) throw new Error();
+    showAdminTicker(await response.json());
+  } catch {
+    document.getElementById("adminTickerStatus").textContent = "Oznámení se nepodařilo načíst.";
+  } finally { adminTickerBusy = false; }
+}
+async function saveAdminTicker(enabled) {
+  if (currentUser?.role !== "admin" || adminTickerBusy) return;
+  const text = document.getElementById("adminTickerText").value.trim();
+  const status = document.getElementById("adminTickerStatus");
+  if (enabled && !text) { status.textContent = "Napiš text oznámení."; return; }
+  adminTickerBusy = true;
+  status.textContent = "Ukládám…";
+  try {
+    const hours = Number(document.getElementById("adminTickerHours").value);
+    const response = await apiFetch("/api/admin/ticker-notice", {
+      method:"PUT", body:JSON.stringify({enabled,text,hours})
+    });
+    if (!response.ok) throw new Error();
+    showAdminTicker(await response.json());
+    document.dispatchEvent(new Event("firewatch:ticker-changed"));
+  } catch { status.textContent = "Oznámení se nepodařilo uložit."; }
+  finally { adminTickerBusy = false; }
+}
+adminTickerForm?.addEventListener("submit",event=>{event.preventDefault();void saveAdminTicker(true);});
+document.getElementById("adminTickerDisable")?.addEventListener("click",()=>void saveAdminTicker(false));
 
 async function adminSaveSettings() {
   const val = document.getElementById("adminDefaultShift")?.value || "HZS";
