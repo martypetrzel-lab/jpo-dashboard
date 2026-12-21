@@ -47,3 +47,30 @@ test('news archive groups by Prague month, opens the latest and keeps edited sto
   assert.match(read('dispatch-stories.js'),/noticeSection.open=true;noticeAnchorUsed=true/);
   assert.match(read('interface.css'),/@media\(max-width:680px\).*grid-template-columns:minmax\(0,1fr\)/);
 });
+
+test('news view renders newest Prague month first and collapses older months',async()=>{
+  const elements=new Map();
+  const make=tag=>({tag,children:[],dataset:{},options:[{}],value:'',
+    addEventListener(){},setAttribute(){},append(...nodes){this.children.push(...nodes);},
+    replaceChildren(...nodes){this.children=nodes;},after(){}});
+  const document={createElement:make,getElementById(id){
+    if(!elements.has(id))elements.set(id,make(id));
+    return elements.get(id);
+  }};
+  const item=(id,date)=>({id,source_published_at:date,kind:'fire',
+    url:'https://hzscr.gov.cz/pardubicky-kraj/report-'+id,title:id,summary:'Krátký text\nPodrobnost'});
+  const fetch=async url=>({ok:true,json:async()=>url.startsWith('/api/hzs-news')
+    ?{regions:[],items:[item('Prosinec','2026-12-10T09:00:00Z'),
+      item('Leden','2026-12-31T23:30:00Z'),item('Listopad','2026-11-18T09:00:00Z')]}:{items:[]}});
+  const window={};
+  runInNewContext(readFileSync(new URL('../public/dispatch-stories.js',import.meta.url),'utf8'),
+    {document,window,fetch,Intl,URL,URLSearchParams,location:{search:'',origin:'https://firewatchcz.cz'}});
+  window.FireWatchStories.open();
+  await new Promise(resolve=>setImmediate(resolve));
+  const months=document.getElementById('hzsNewsList').children;
+  assert.deepEqual(months.map(e=>[e.children[0].children[0].textContent,e.open]),
+    [['Leden 2027',true],['Prosinec 2026',false],['Listopad 2026',false]]);
+  const article=months[0].children[1].children[0];
+  assert.ok(article.children.some(e=>e.tag==='details'));
+  assert.ok(article.children.some(e=>e.className==='hzsNewsFooter'));
+});
