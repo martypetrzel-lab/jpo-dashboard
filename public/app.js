@@ -940,6 +940,7 @@ function regionComparisonDates(preset) {
 }
 
 function comparisonSourceLabel(r){
+  if(r.source_mode==="temporary_public_map")return "Částečná evidence · veřejná mapa";
   if(r.coverage==="closed")return "Jen ukončené zásahy";
   if(r.coverage==="selected")return "Jen vybrané veřejné události";
   return "Veřejný přehled výjezdů";
@@ -1256,6 +1257,7 @@ function alarmNumber(it) {
   return Number.isInteger(level)&&level>=1&&level<=4?level:0;
 }
 function missingAlarmDisplayText(it) {
+  if(it?.source_kind==="plzen_public_map")return "Stupeň nepotvrzen";
   return it?.is_jpo_event===false ? "Nevztahuje se" : `${alarmDisplayShort[1]} (výchozí)`;
 }
 function alarmLevelBadge(it, view = "current") {
@@ -1269,7 +1271,7 @@ function alarmLevelBadge(it, view = "current") {
   if (!level && view === "current") {
     const applies = it?.is_jpo_event !== false;
     const cls = applies ? "alarmBadge alarm-low" : "hint";
-    const hint = applies ? ' title="Výchozí zobrazení; zdroj stupeň poplachu neuvádí"' : "";
+    const hint = it?.source_kind==="plzen_public_map" ? ' title="Mapa HZS stupeň poplachu neuvádí"' : applies ? ' title="Výchozí zobrazení; zdroj stupeň poplachu neuvádí"' : "";
     return `<span class="${cls}"${hint}>${escapeHtml(missingAlarmDisplayText(it))}</span>`;
   }
   if (!level && !it?.is_major_event) return "";
@@ -1647,7 +1649,7 @@ async function loadMapRegionOptions() {
       const label=source.label.trim().slice(0,100);
       const coverage=["dispatch","selected","closed","manual"].includes(source.coverage) ? source.coverage : "selected";
       const success=source.last_success_at==null ? source.last_success_at : Date.parse(source.last_success_at);
-      mapCoverageById.set(source.id,{id:source.id,label,coverage,lastSuccessAt:Number.isFinite(success)?success:success===null?null:undefined});
+      mapCoverageById.set(source.id,{id:source.id,label,coverage,fallback:source.source_mode==="temporary_public_map",lastSuccessAt:Number.isFinite(success)?success:success===null?null:undefined});
       if (!Array.from(sources.options).some(option=>option.value===source.id)) {
         sources.add(new Option(label, source.id));
         mapSources.add(new Option(label, source.id));
@@ -1684,10 +1686,11 @@ function mapCoverageText(id) {
   if (!source) return "";
   const parts=[];
   if (source.coverage==="manual") parts.push("Jen ručně ověřené zásahy, bez automatického zdroje.");
-  if (source.coverage==="selected") parts.push("Vybrané veřejné události, ne úplný seznam výjezdů HZS.");
+  if (source.fallback) parts.push("Dočasný zdroj: veřejná mapa HZS. Stav a stupeň poplachu nepotvrzeny.");
+  else if (source.coverage==="selected") parts.push("Vybrané veřejné události, ne úplný seznam výjezdů HZS.");
   if (source.coverage==="closed") parts.push("Zdroj zveřejňuje jen ukončené zásahy.");
   if (regionAwaitingFirstEsp(id)) parts.push("Čeká na první přenos z ESP.");
-  else if (Number.isFinite(source.lastSuccessAt)) parts.push(`Poslední přenos z ESP: ${formatDate(source.lastSuccessAt)}.`);
+  else if (Number.isFinite(source.lastSuccessAt)) parts.push(`Poslední ${source.fallback?"příjem z mapy":"přenos z ESP"}: ${formatDate(source.lastSuccessAt)}.`);
   return parts.length ? `${source.label}: ${parts.join(" ")}` : "";
 }
 

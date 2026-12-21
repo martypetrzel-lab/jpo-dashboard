@@ -15,6 +15,7 @@ import { regionalEspOnly, parseEspRegionFeed, buildEspPardubickyDetail } from '.
 import { markCentralEspSnapshotAbsence, upsertEspEvent } from './esp-store.js';
 import { regionalDispatchSources, parseRegionalDispatchFeed } from './regional-public-feeds.js';
 import { saveRegionalDispatchSnapshot } from './regional-dispatch-store.js';
+import { makePlzenFallback, plzenEspRecovered, plzenFallbackSource, plzenMapKind } from './plzen-public-fallback.js';
 const mapRegionDefinitions=Object.freeze({
   stredocesky:{label:'Středočeský kraj',coverage:'dispatch',log:['esp32_firewatch_v1']},
   praha:{label:'Praha',coverage:'selected',log:['esp_region_praha','github_actions_praha_atom']},
@@ -1115,7 +1116,9 @@ function buildRegionComparison(currentRows, previousRows, { start, end, sourceSt
     const change=(value,previous)=>comparisonAvailable&&previous>0?Math.round(((value-previous)/previous)*1000)/10:null;
     all.change_percent=change(all.total,previousAll.total);
     jpo.change_percent=change(jpo.total,previousJpo.total);
-    return {...region,
+    const includesMap=region.source==='plzensky'&&currentRows.some(r=>r.source==='plzensky'&&r.source_kind===plzenMapKind);
+    return {...region,...(includesMap?{coverage:'selected',source_mode:'temporary_public_map',
+      coverage_note:'Částečná evidence, včetně záznamů z veřejné mapy bez potvrzeného stavu.'}:{}),
       all:applyRegionalCoverage(all,hasPeriodData,region.coverage,currentPeriodSampled),
       jpo:applyRegionalCoverage(jpo,hasPeriodData,region.coverage,currentPeriodSampled),
       station_data_available:region.source==='stredocesky',
@@ -3899,13 +3902,19 @@ app.get("/api/admin/visits/stats", requireAdmin, safeRoute(async (req, res) => {
 }));
 
 app.get('/api/regions', safeRoute(async(_req,res)=>{
-  const logs=[...new Set(Object.values(mapRegionDefinitions).flatMap(item=>item.log))];
+  const logs=[...new Set([...Object.values(mapRegionDefinitions).flatMap(item=>item.log),plzenFallbackSource])];
   const result=await pool.query(`SELECT source,MAX(created_at) AS time FROM ingest_log
-    WHERE source=ANY($1::text[]) AND (error_text IS NULL OR error_text='') GROUP BY source`,[logs]);
+    WHERE source=ANY($1::text[]) AND COALESCE(error_text,'')=''
+      AND (source IS DISTINCT FROM $2 OR accepted_count>0) GROUP BY source`,[logs,plzenFallbackSource]);
   const seen=new Map(result.rows.map(row=>[row.source,new Date(row.time).getTime()]));
+  const fallbackAt=seen.get(plzenFallbackSource);
+  const fallback=Boolean(fallbackAt)&&process.env.PLZEN_PUBLIC_MAP_FALLBACK!=='0'&&!(await plzenEspRecovered(pool));
   const regions=Object.entries(mapRegionDefinitions).map(([id,item])=>{
     const latest=Math.max(0,...item.log.map(key=>seen.get(key)||0));
-    return {id,label:item.label,coverage:item.coverage,last_success_at:latest?new Date(latest).toISOString():null};
+    const native=latest?new Date(latest).toISOString():null;
+    if(id==='plzensky'&&fallback) return {id,label:item.label,coverage:'selected',source_mode:'temporary_public_map',
+      last_success_at:new Date(fallbackAt).toISOString(),primary_last_success_at:native};
+    return {id,label:item.label,coverage:item.coverage,last_success_at:native};
   });
   res.set('Cache-Control','public, max-age=30').json({ok:true,regions});
 }));
@@ -3917,7 +3926,7 @@ app.get('/api/events/recent-for-tab', safeRoute(async (_req, res) => {
   const { rows } = await pool.query(`
     SELECT id, reported_at, pub_date, start_time_iso, created_at
     FROM events
-    WHERE created_at >= $1::timestamptz AND is_jpo_event IS TRUE
+    WHERE created_at >= $1::timestamptz AND is_jpo_event IS TRUE AND source_kind IS DISTINCT FROM 'plzen_public_map'
     ORDER BY created_at DESC, id DESC
     LIMIT 500
   `, [new Date(now - windowMs).toISOString()]);
@@ -4444,6 +4453,12 @@ rssWorker = createRssWorker({
   acquireLock: acquireRssWorkerLock
 });
 rssWorker.start();
+const plzenFallback=makePlzenFallback({pool,getSetting,setSetting,insertIngestLog});
+const pollPlzenFallback=()=>plzenFallback().then(result=>{
+  if(result)console.info('[plzen-public-map]',JSON.stringify(result));
+}).catch(()=>console.warn('[plzen-public-map] unavailable'));
+const plzenFallbackTimer=process.env.PLZEN_PUBLIC_MAP_FALLBACK==='0'?null:setInterval(pollPlzenFallback,5*60*1000);
+if(plzenFallbackTimer)void pollPlzenFallback();
 
 let shuttingDown = false;
 async function shutdown(signal) {
@@ -4459,6 +4474,7 @@ async function shutdown(signal) {
   if(androidPushTimer)clearInterval(androidPushTimer);
   if(editorialTimer)clearInterval(editorialTimer);
   if(hzsNewsTimer)clearInterval(hzsNewsTimer);
+  if(plzenFallbackTimer)clearInterval(plzenFallbackTimer);
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
   await new Promise((resolve) => server.close(resolve));

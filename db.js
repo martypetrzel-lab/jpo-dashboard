@@ -1319,7 +1319,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
-const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source_kind IS DISTINCT FROM 'manual' OR normalized_status IS DISTINCT FROM 'unknown') AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch') OR normalized_status IS DISTINCT FROM 'unknown')";
+const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source_kind IS DISTINCT FROM 'manual' OR normalized_status IS DISTINCT FROM 'unknown') AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch' AND source_kind IS DISTINCT FROM 'plzen_public_map') OR normalized_status IS DISTINCT FROM 'unknown')";
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.
