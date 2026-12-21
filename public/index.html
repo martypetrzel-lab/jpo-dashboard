@@ -942,6 +942,22 @@
             <button class="btn" id="adminSaveSettings">Uložit</button>
           </div>
           <div class="hint" id="adminSettingsMsg" style="min-height:18px;"></div>
+          <form id="adminTickerForm">
+            <label for="adminTickerText"><strong>Lišta Důležité</strong></label>
+            <textarea id="adminTickerText" rows="3" maxlength="180" style="display:block;width:100%;box-sizing:border-box;" placeholder="Krátká veřejná zpráva (nejvýše 180 znaků)"></textarea>
+            <div class="adminRow">
+              <label>Viditelnost od uložení:
+                <select id="adminTickerHours" class="miniSelect">
+                  <option value="6">6 hodin</option><option value="12">12 hodin</option>
+                  <option value="24" selected>24 hodin</option><option value="48">48 hodin</option>
+                  <option value="72">72 hodin</option>
+                </select>
+              </label>
+              <button type="submit" class="btn" id="adminTickerPublish" disabled>Zveřejnit v liště</button>
+              <button type="button" class="btn" id="adminTickerDisable" disabled>Stáhnout z lišty</button>
+            </div>
+            <div class="hint" id="adminTickerStatus" role="status"></div>
+          </form>
         </div>
 
 
@@ -1303,9 +1319,9 @@
   <script src="event-utils.js?v=map-area-reference-1"></script>
   <script src="dispatch-stories.js?v=firewatch-notices-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
-  <script type="module" src="/important-ticker.js?v=2"></script>
+  <script type="module" src="/important-ticker.js?v=3"></script>
   <script src="live-tab.js?v=1"></script>
-  <script src="app.js?v=weather-coverage-1"></script>
+  <script src="app.js?v=admin-ticker-1"></script>
 
   
 </div>
