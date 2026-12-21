@@ -234,3 +234,24 @@ body:not(.landingVisible) #publicGuestHero {display:none !important;}
 .hzsNewsFooter { margin-top:1px; gap:8px 14px; }
 .hzsNewsFooter a { color:#b6dafe; display:inline-flex; align-items:center; min-height:40px; font-weight:650; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:480px) { .hzsNewsCard { padding:13px 12px; } .hzsNewsGrid { gap:10px; } }
+
+/* Dispatch news: bounded lining, chronological archive and compact previews. */
+#dispatchStoriesCard { --news-gap:clamp(12px,2vw,24px); }
+#dispatchStoriesCard #hzsRegionalNews, #dispatchStoriesList { max-width:76rem; margin-inline:auto; }
+#dispatchStoriesCard #pairedDispatchHeading { margin-block:2rem .65rem; }
+.newsFilters { background:var(--fw-panel); border:1px solid var(--fw-line); padding:12px; border-radius:12px; }
+.newsFilters select { min-width:min(165px,100%); }
+.hzsNewsFeed, #dispatchStoriesList { gap:12px; }
+.newsMonth { min-width:0; border:1px solid var(--fw-line); border-radius:14px; background:var(--fw-panel); }
+.newsMonthHeading { cursor:pointer; padding:13px 15px; color:var(--fw-text); font-weight:700; font-size:1rem; }
+.newsMonthHeading::marker { color:#b6dafe; }
+.newsMonthCount { display:inline-block; margin-inline-start:.55rem; background:var(--fw-panel-raised); color:var(--fw-muted); border:1px solid var(--fw-line); border-radius:1rem; padding:1px 9px; font-size:.8rem; }
+.newsMonth[open] > .newsMonthHeading { border-bottom:1px solid var(--fw-line); }
+.newsMonth > .hzsNewsGrid { padding:clamp(9px,1.7vw,15px); grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:stretch; }
+.newsMonth .hzsNewsCard { align-content:start; }
+.newsMonth .hzsNewsFacts { padding:8px 10px; }
+.newsMonth .hzsNewsFacts summary { cursor:pointer; font-weight:650; }
+.newsMonth .hzsNewsFooter { align-self:end; }
+.newsNotices { margin-top:1.75rem; }
+.newsNotices article { scroll-margin-block-start:5rem; }
+@media(max-width:680px) { .newsMonth > .hzsNewsGrid { grid-template-columns:minmax(0,1fr); } .newsFilters select { width:100%; min-width:0; } }

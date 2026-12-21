@@ -3635,7 +3635,7 @@ const editorial=makeDispatchEditorial(pool,{autoFrom:editorialWebEnabled?EDITORI
 app.get("/api/dispatch-stories", safeRoute(async(req,res)=>{
   const id=typeof req.query.event==='string'?req.query.event.slice(0,200):null;
   res.setHeader('Cache-Control','no-store');
-  res.json({ok:true,items:await editorial.listPublic(id)});
+  res.json({ok:true,items:await editorial.listPublic(id,req.query.archive==='1')});
 }));
 const hzsNews=makeHzsNews(pool);
 app.get('/api/ticker-notice',safeRoute(async(_req,res)=>{
@@ -3656,7 +3656,7 @@ app.get("/api/hzs-news",safeRoute(async(req,res)=>{
   const region=req.query.region??null;
   if(region!==null&&!hzsRegions.has(region))return res.status(400).json({ok:false,error:'unknown_hzs_region'});
   res.set('Cache-Control','no-store').json({ok:true,
-    regions:[...hzsRegions.values()].map(({id,label})=>({id,label})),items:await hzsNews.list(region)});
+    regions:[...hzsRegions.values()].map(({id,label})=>({id,label})),items:await hzsNews.list(region,req.query.archive==='1')});
 }));
 app.post("/api/admin/hzs-news/:id/hide",requireAdmin,safeRoute(async(req,res)=>{
   if(req.body?.confirmed!==true)return res.status(400).json({ok:false,error:'confirmation_required'});

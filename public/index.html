@@ -22,7 +22,7 @@
 
   <link rel="stylesheet" href="styles.css" />
 
-  <link rel="stylesheet" href="interface.css?v=hzs-news-cards-1" />
+  <link rel="stylesheet" href="interface.css?v=news-months-1" />
   <link rel="stylesheet" href="redesign.css?v=city-rank-periods-5" />
   <link rel="stylesheet" href="responsive.css?v=admin-sections-1" />
   <link rel="stylesheet" href="/important-ticker.css?v=2" />
@@ -730,7 +730,7 @@
     <section id="dispatchStoriesCard" class="card reportsArchiveCard" hidden>
       <div class="cardHeader">
         <h2>Zprávy ze zásahů</h2>
-        <div class="hint">Samostatné zprávy krajských HZS a redakční aktualizace k výjezdům FireWatch.</div>
+        <div class="hint">Zprávy krajských HZS a aktualizace FireWatch, přehledně po měsících.</div>
       </div>
       <details class="reportAuthorControls" id="dispatchStoryAdmin" hidden>
         <summary class="btn">Redakce: dohledávání a publikace</summary>
@@ -750,10 +750,10 @@
       <section id="hzsRegionalNews" aria-labelledby="hzsRegionalNewsTitle">
         <h3 id="hzsRegionalNewsTitle">Zpravodajství krajských HZS</h3>
         <p class="hint">Co se stalo a co potvrdili hasiči. Zprávy pocházejí z oficiálních webů HZS a jsou oddělené od přehledu výjezdů.</p>
-        <div class="archiveFilters">
+        <div class="archiveFilters newsFilters">
           <label>Kraj<select id="hzsNewsRegion"><option value="">Všechny kraje</option></select></label>
           <label>Typ zásahu<select id="hzsNewsKind"><option value="">Všechny typy</option><option value="fire">Požáry</option><option value="road">Dopravní nehody</option><option value="rescue">Záchrana</option><option value="hazmat">Únik nebezpečné látky</option><option value="technical">Technická pomoc</option></select></label>
-          <button type="button" class="btn" id="hzsNewsRefresh">Obnovit zprávy HZS</button>
+          <button type="button" class="btn" id="hzsNewsRefresh">Obnovit</button>
         </div>
         <p id="hzsNewsStatus" class="hint" role="status"></p>
         <div id="hzsNewsList" class="hzsNewsFeed"></div>
@@ -1317,7 +1317,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="event-utils.js?v=map-area-reference-1"></script>
-  <script src="dispatch-stories.js?v=firewatch-notices-1"></script>
+  <script src="dispatch-stories.js?v=news-months-1"></script>
   <script src="road-traffic-map.js?v=1"></script>
   <script type="module" src="/important-ticker.js?v=3"></script>
   <script src="live-tab.js?v=1"></script>
