@@ -12,6 +12,9 @@ function fixture(initial = null, search = '') {
     return {
       tag, children: [], events: {},
       setAttribute(n, v) { this[n] = v; },
+      removeAttribute(n) { delete this[n]; },
+      showModal: tag === 'dialog' ? function(){this.open=true;this.modal=true;} : undefined,
+      close: tag === 'dialog' ? function(){this.open=false;} : undefined,
       append(...items) { this.children.push(...items); },
       addEventListener(n, listener) { this.events[n] = listener; },
       focus() {},
@@ -45,10 +48,13 @@ test('consent: no collector before consent or after rejection; withdrawal remove
   const app = fixture();
   assert.equal(app.frames.length, 0);
   assert.equal(app.panel.hidden, false);
+  assert.equal(app.panel.tag,'dialog');
+  assert.equal(app.panel.modal,true);
   app.reject.events.click();
   assert.equal(app.saved, 'reject');
   assert.equal(app.frames.length, 0);
   assert.equal(app.panel.hidden, true);
+  assert.equal(app.panel.open,false);
   app.settings.events.click();
   app.accept.events.click();
   assert.equal(app.saved, 'accept');
@@ -64,6 +70,18 @@ test('consent: no collector before consent or after rejection; withdrawal remove
   app.location.search = '?view=map';
   app.observe();
   assert.equal(app.contributions.length, 1);
+});
+test('stored choice does not prompt again; Escape lets first-time visitors continue without analytics',()=>{
+  const existing=fixture(JSON.stringify({value:'reject',until:Date.now()+50000}));
+  assert.equal(existing.panel.hidden,true);
+  assert.equal(existing.frames.length,0);
+  const fresh=fixture();
+  let prevented=false;
+  fresh.panel.events.cancel({preventDefault(){prevented=true;}});
+  assert.equal(prevented,true);
+  assert.equal(fresh.panel.hidden,true);
+  assert.equal(fresh.saved,'reject');
+  assert.equal(fresh.frames.length,0);
 });
 test('route events only describe known public views; queries and duplicate updates are discarded', () => {
   const app = fixture(JSON.stringify({ value: 'accept', until: Date.now() + 50000 }), '?view=regions&story=long-token&email=private');
@@ -107,4 +125,14 @@ test('collector defers loading Google until a validated parent message', () => {
   assert.equal(events.length, 2);
   assert.equal(events[1][2].page_location, site + '/?view=map');
   assert.equal(events[1][2].page_referrer, 'https://example.test/');
+});
+
+test('cookie policy is static and can reopen existing preferences',()=>{
+  const existing=fixture(JSON.stringify({ value:'accept',until:Date.now()+50000 }),'?privacy=1');
+  assert.equal(existing.panel.open,true);
+  const html=readFileSync(new URL('../public/cookies.html',import.meta.url),'utf8');
+  assert.match(html,/FWSESS/);
+  assert.match(html,/90 dní/);
+  assert.match(html,/href="\/\?privacy=1"/);
+  assert.doesNotMatch(html,/<script\b/i);
 });
