@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {createTestDatabase} from '../test-support/database.js';
 import {pool,autoCloseStaleOpenEvents} from '../db.js';
 process.env.ESP_API_KEY=crypto.randomUUID();
+process.env.API_KEY=crypto.randomUUID();
 const {app}=await import('../server.js');
 let db,server,base;
 before(async()=>{
@@ -52,11 +53,21 @@ test('new regional ingest is ESP-only, updates from source and never infers an e
 });
 
 test('Plzeň temporary source is never treated as active, never overwrites, and yields to recovered ESP',async()=>{
-  const {storePlzenMapRows,plzenEspRecovered,plzenFallbackSource}=await import('../plzen-public-fallback.js');
+  const {storePlzenMapRows,plzenEspRecovered}=await import('../plzen-public-fallback.js');
   const id='455186032',url='/api/ingest/esp/feed/plzensky';
   const fallbackAt=new Date(Date.now()-120_000).toISOString(),nativeAt=new Date(Date.now()-110_000).toISOString();
   const fallback=[{id,title:'Požár z mapy',type:'fire',reportedAt:fallbackAt,lat:49.76,lon:13.12}];
-  assert.equal(await storePlzenMapRows(pool,fallback),1);
+  const endpoint=base+'/api/ingest/fallback/plzensky';
+  const headers={'X-API-Key':process.env.API_KEY,'Content-Type':'application/vnd.google-earth.kml+xml'};
+  assert.equal((await fetch(endpoint)).status,401);
+  assert.equal((await fetch(endpoint,{headers})).status,200);
+  assert.equal((await fetch(endpoint,{method:'POST',headers,body:'<html>Invalid</html>'})).status,400);
+  const local=new Intl.DateTimeFormat('sv-SE',{
+    timeZone:'Europe/Prague',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+  }).format(new Date(fallbackAt));
+  const kml=`<kml><Document><Style><IconStyle/></Style><Placemark><name>POŽÁR</name><description><![CDATA[Čas vzniku: ${local}<br/><a href='https://portal.hzspk.cz/hzs-vyjezd?file=udalost&amp;id=${id}'>Informace</a>]]></description><Point><coordinates>13.12,49.76</coordinates></Point></Placemark></Document></kml>`;
+  const receipt=await (await fetch(endpoint,{method:'POST',headers,body:kml})).json();
+  assert.deepEqual(receipt,{ok:true,accepted:1,inserted:1});
   assert.equal(await storePlzenMapRows(pool,fallback),0);
   const latest=async(status='all')=>(await (await fetch(base+'/api/events?source=plzensky&status='+status)).json()).items;
   const [unconfirmed]=await latest();
@@ -65,7 +76,6 @@ test('Plzeň temporary source is never treated as active, never overwrites, and 
   assert.equal(unconfirmed.geo_label,'Orientační oblast z veřejné mapy HZS');
   assert.equal((await latest('open')).length,0);
   assert.equal(await plzenEspRecovered(pool),false);
-  await pool.query("INSERT INTO ingest_log (source,source_kind,received_count,accepted_count,new_count,updated_count) VALUES($1,'plzen_public_map',1,1,1,0)",[plzenFallbackSource]);
   const region=async()=>(await (await fetch(base+'/api/regions')).json()).regions.find(r=>r.id==='plzensky');
   assert.equal((await region()).source_mode,'temporary_public_map');
   const response=await fetch(base+url,{method:'POST',headers:{'X-ESP-Key':process.env.ESP_API_KEY,'Content-Type':'text/plain'},
@@ -79,4 +89,6 @@ test('Plzeň temporary source is never treated as active, never overwrites, and 
   assert.equal(confirmed.pub_date,nativeAt);
   assert.ok(await plzenEspRecovered(pool));
   assert.equal((await region()).coverage,'closed');
+  assert.equal((await (await fetch(endpoint,{headers})).json()).enabled,false);
+  assert.equal((await (await fetch(endpoint,{method:'POST',headers,body:kml})).json()).stopped,true);
 });

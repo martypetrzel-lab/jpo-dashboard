@@ -15,7 +15,7 @@ import { regionalEspOnly, parseEspRegionFeed, buildEspPardubickyDetail } from '.
 import { markCentralEspSnapshotAbsence, upsertEspEvent } from './esp-store.js';
 import { regionalDispatchSources, parseRegionalDispatchFeed } from './regional-public-feeds.js';
 import { saveRegionalDispatchSnapshot } from './regional-dispatch-store.js';
-import { makePlzenFallback, plzenEspRecovered, plzenFallbackSource, plzenMapKind } from './plzen-public-fallback.js';
+import { acceptPlzenPublicKml, makePlzenFallback, plzenEspRecovered, plzenFallbackSource, plzenMapKind } from './plzen-public-fallback.js';
 const mapRegionDefinitions=Object.freeze({
   stredocesky:{label:'Středočeský kraj',coverage:'dispatch',log:['esp32_firewatch_v1']},
   praha:{label:'Praha',coverage:'selected',log:['esp_region_praha','github_actions_praha_atom']},
@@ -3027,6 +3027,24 @@ app.post('/api/ingest/esp/heartbeat', requireEspKey, safeRoute(async(req,res) =>
     ip:getClientIp(req),userAgent:req.get('user-agent') || null});
   await upsertEspDeviceStatus(espTelemetry(req, req.body));
   res.json({ok:true,authority:centralFromEsp()?'esp':'rss'});
+}));
+
+// Accept only the temporary Plzen KML from the configured relay or a signed-in admin.
+const requirePlzenRelay=(req,res,next)=>req.header('X-API-Key')?requireKey(req,res,next):requireAdmin(req,res,next);
+const plzenRelay='/api/ingest/fallback/plzensky';
+const plzenRelayEnabled=()=>process.env.PLZEN_PUBLIC_MAP_FALLBACK!=='0';
+app.get(plzenRelay,requirePlzenRelay,safeRoute(async(_req,res)=>{
+  res.set('Cache-Control','no-store').json({ok:true,enabled:plzenRelayEnabled()&&!(await plzenEspRecovered(pool))});
+}));
+app.post(plzenRelay,requirePlzenRelay,express.text({type:'application/vnd.google-earth.kml+xml',limit:'256kb'}),safeRoute(async(req,res)=>{
+  if(!plzenRelayEnabled()||await plzenEspRecovered(pool))return res.json({ok:true,stopped:true});
+  if(!req.is('application/vnd.google-earth.kml+xml')||typeof req.body!=='string')return res.status(415).json({ok:false,error:'kml_required'});
+  try {
+    res.json({ok:true,...await acceptPlzenPublicKml({pool,insertIngestLog},req.body)});
+  }catch(error){
+    if(/^invalid_kml(?:_rows)?$/.test(error?.message))return res.status(400).json({ok:false,error:'invalid_kml'});
+    throw error;
+  }
 }));
 
 const regionXml = express.text({type:['application/rss+xml','application/atom+xml','application/xml','text/xml','text/plain'],limit:'192kb'});

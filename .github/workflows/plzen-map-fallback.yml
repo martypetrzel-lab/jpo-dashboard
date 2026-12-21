@@ -1,0 +1,24 @@
+name: Temporary Plzeň map relay
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: temporary-plzen-map
+  cancel-in-progress: false
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/plzen-map-relay.js
+        env:
+          FIREWATCH_API_KEY: ${{ secrets.FIREWATCH_API_KEY }}

@@ -109,6 +109,24 @@ export async function storePlzenMapRows(db,rows) {
     ON CONFLICT(id) DO NOTHING`,[JSON.stringify(rows),plzenMapUrl,plzenMapKind]);
   return result.rowCount;
 }
+export async function fetchPlzenPublicKml(fetcher=fetch) {
+  const script=await boundedFetch(config,fetcher,'config');
+  return boundedFetch(plzenPublicLayerUrl(script),fetcher,'kml');
+}
+export async function acceptPlzenPublicKml({pool,insertIngestLog},raw,now=Date.now()) {
+  const rows=parsePlzenPublicKml(raw,now);
+  const db=await pool.connect();let inserted;
+  try {
+    await db.query('BEGIN');
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['regional-dispatch:plzensky']);
+    if(await plzenEspRecovered(db)){await db.query('COMMIT');return {stopped:true};}
+    inserted=await storePlzenMapRows(db,rows);
+    await db.query('COMMIT');
+  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+  await insertIngestLog({source:plzenFallbackSource,sourceKind:plzenMapKind,receivedCount:rows.length,
+    acceptedCount:rows.length,newCount:inserted,unchangedCount:rows.length-inserted});
+  return {accepted:rows.length,inserted};
+}
 export function makePlzenFallback({pool,fetcher=fetch,now=Date.now,getSetting,setSetting,insertIngestLog}) {
   let pending=false,stopped=false,failures=0,next=0;
   const checkPrimary=async()=>{
@@ -121,24 +139,14 @@ export function makePlzenFallback({pool,fetcher=fetch,now=Date.now,getSetting,se
     try {
       if(await getSetting(stoppedKey)==='1'){stopped=true;return;}
       if(await checkPrimary())return {stopped:true};
-      const script=await boundedFetch(config,fetcher,'config');
-      const raw=await boundedFetch(plzenPublicLayerUrl(script),fetcher,'kml');
-      const rows=parsePlzenPublicKml(raw,now());
-      const db=await pool.connect();let inserted;
-      try{
-        await db.query('BEGIN');
-        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['regional-dispatch:plzensky']);
-        if(await plzenEspRecovered(db)){await db.query('COMMIT');await checkPrimary();return {stopped:true};}
-        inserted=await storePlzenMapRows(db,rows);
-        await db.query('COMMIT');
-      }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
-      await insertIngestLog({source:plzenFallbackSource,sourceKind:plzenMapKind,receivedCount:rows.length,
-        acceptedCount:rows.length,newCount:inserted,unchangedCount:rows.length-inserted});
+      const raw=await fetchPlzenPublicKml(fetcher);
+      const result=await acceptPlzenPublicKml({pool,insertIngestLog},raw,now());
+      if(result.stopped)await checkPrimary();
       failures=0;next=0;
-      return {accepted:rows.length,inserted};
+      return result;
     }catch(error){
       failures++;next=now()+Math.min(60,5*2**Math.min(failures,4))*60_000;
-      const code=/^(?:invalid_kml(?:_rows|_type)?|public_layer_(?:not_found|invalid)|feed_too_large|(?:config|kml)_unavailable)$/.test(error?.message)?error.message:'check_failed';
+      const code=error?.name==='TimeoutError'?'network_timeout':/^(?:invalid_kml(?:_rows|_type)?|public_layer_(?:not_found|invalid)|feed_too_large|(?:config|kml)_unavailable)$/.test(error?.message)?error.message:'check_failed';
       await insertIngestLog({source:plzenFallbackSource,sourceKind:plzenMapKind,errorText:code}).catch(()=>{});
       return {error:code};
     }finally{pending=false;}
