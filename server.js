@@ -711,9 +711,9 @@ function formatMinutesLong(min) {
 
 function buildAnalyticalReport(type, key, rows) {
   const p = reportPeriodFromKey(type, key);
-  rows=rows.map(annotateEventTime).map(row=>({...row,duration_min:row.duration_is_estimate?null:row.duration_min}));
+  rows=rows.map(row=>annotateEventTime(row)).map(row=>({...row,duration_min:row.duration_is_estimate?null:row.duration_min}));
   const total = rows.length;
-  const open = rows.filter(r => !r.is_closed).length;
+  const open = rows.filter(r => !r.is_closed && !r.activity_stale).length;
   const closed = rows.filter(r => !!r.is_closed).length;
   const missingCoords = rows.filter(r => !annotateEventGeo(r).geo_reliable).length;
   const jpoEvents = rows.filter(r => r.is_jpo_event !== false).length;
@@ -730,7 +730,7 @@ function buildAnalyticalReport(type, key, rows) {
 
     if (!byStatusType.has(typ)) byStatusType.set(typ, { active: 0, closed: 0 });
     if (r.is_closed) byStatusType.get(typ).closed++;
-    else byStatusType.get(typ).active++;
+    else if (!r.activity_stale) byStatusType.get(typ).active++;
 
     const city = String(r.city_text || r.place_text || "Neznámé místo").trim() || "Neznámé místo";
     byCity.set(city, (byCity.get(city) || 0) + 1);
@@ -776,7 +776,7 @@ function buildAnalyticalReport(type, key, rows) {
     }));
 
   const importantEvents = rows
-    .filter(r => !r.is_closed || Number(r.duration_min || 0) >= 120)
+    .filter(r => (!r.is_closed && !r.activity_stale) || Number(r.duration_min || 0) >= 120)
     .slice(0, 30)
     .map(r => ({
       id: r.id,
@@ -1317,7 +1317,7 @@ function buildStatsProPayload({ preset, currentRows, previousRows, range }) {
   const currentCities = countBy(currentRows, cityNameForStats);
   const previousCities = countBy(previousRows, cityNameForStats);
 
-  const open = currentRows.filter(r => !r.is_closed).length;
+  const open = currentRows.filter(r => !r.is_closed && !r.activity_stale).length;
   const closed = currentRows.filter(r => !!r.is_closed).length;
   const missingCoords = currentRows.filter(r => !annotateEventGeo(r).geo_reliable).length;
 
@@ -3993,6 +3993,7 @@ function csvEscape(value) {
 function exportEventDuration(event) {
   if(event.source && event.source!=='stredocesky')return null;
   event=annotateEventTime(event);
+  if(event.activity_stale)return null;
   if(event.is_closed)return event.duration_min;
   if(event.duration_is_estimate)return event.duration_min;
   const start=Date.parse(event.start_time_iso||"");

@@ -7,6 +7,7 @@ import { regionalEspOnly } from './esp-regions.js';
 import { centralFromEsp } from './esp-source.js';
 import {canImprove} from './geocoding.js';
 import { normalizeReportFilters, buildReportWhere } from "./report-query.js";
+import { staleEspSql, projectStaleEspActivity } from './stale-activity.js';
 import { hasTrustedStart } from "./time-model.js";
 import pg from "pg";
 
@@ -1319,7 +1320,7 @@ export async function getEventsOutsideCz(limit = 200) {
 }
 
 
-const confirmedOpenSql = "is_closed = FALSE AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source_kind IS DISTINCT FROM 'manual' OR normalized_status IS DISTINCT FROM 'unknown') AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch' AND source_kind IS DISTINCT FROM 'plzen_public_map') OR normalized_status IS DISTINCT FROM 'unknown')";
+const confirmedOpenSql = `is_closed = FALSE AND NOT COALESCE(${staleEspSql},FALSE) AND reconciliation_error IS DISTINCT FROM 'esp_rss_missing' AND (source_kind IS DISTINCT FROM 'manual' OR normalized_status IS DISTINCT FROM 'unknown') AND ((source IS DISTINCT FROM 'pardubicky' AND source_note IS DISTINCT FROM 'regional_public_dispatch' AND source_kind IS DISTINCT FROM 'plzen_public_map') OR normalized_status IS DISTINCT FROM 'unknown')`;
 function eventTimeSql() {
   // Hlavní datum události musí odpovídat RSS/veřejné tabulce.
   // pub_date je čas události z feedu; start_time_iso používáme až jako fallback.
@@ -1488,7 +1489,7 @@ export async function getEventsFiltered(filters, limit = 400) {
   params.push(limit);
 
   const res = await pool.query(sql, params);
-  return res.rows;
+  return res.rows.map(row=>projectStaleEspActivity(row));
 }
 
 
@@ -1791,6 +1792,7 @@ export async function getStatsFiltered(filters) {
     whereLongest.push(`(COALESCE(duration_is_estimate,FALSE)=FALSE AND duration_source IN ('rss_start_and_end','manual_start_rss_end','trusted_start_rss_end','rss_end_time','esp_duration','explicit','manual') AND (source_kind IS DISTINCT FROM 'rss' OR duration_source IN ('esp_duration','explicit','manual') OR start_time_source IN ('manual','rss_description','explicit','esp') OR status_source='manual'))`);
     // TOP za měsíc dává smysl jen pro uzavřené s uloženou délkou
     whereLongest.push(`is_closed = TRUE`);
+    whereLongest.push(`NOT COALESCE(${staleEspSql},FALSE)`);
     whereLongest.push(`duration_min IS NOT NULL AND duration_min > 0 AND duration_min <= $${iL}`);
     paramsLongest.push(MAX_DURATION_MINUTES);
     iL++;
@@ -1850,6 +1852,7 @@ export async function getStatsFiltered(filters) {
     iL=addDistrictFilter(filters,whereLongest,paramsLongest,iL);
 
     whereLongest.push(`is_jpo_event IS DISTINCT FROM FALSE`);
+    whereLongest.push(`NOT COALESCE(${staleEspSql},FALSE)`);
     if (status === "open") whereLongest.push(confirmedOpenSql);
     if (status === "closed") whereLongest.push(`is_closed = TRUE`);
 
@@ -2212,7 +2215,7 @@ export async function getEventsForPeriod(startIso, endExclusiveIso) {
       description_raw,
       start_time_iso, end_time_iso, duration_min, duration_source, is_closed,
       alarm_level, alarm_level_text, is_major_event, major_reason, status_source,
-      normalized_status, reconciliation_error, source_record_unavailable,
+      normalized_status, reconciliation_error, source_record_unavailable, manual_status_override, source_status, last_source_check_at,
       manual_detail_text, manual_detail_source, manual_detail_updated_at,
       (
         ${confirmedOpenSql}
@@ -2238,7 +2241,7 @@ export async function getEventsForPeriod(startIso, endExclusiveIso) {
     [startIso, endExclusiveIso]
   );
 
-  return r.rows || [];
+  return (r.rows || []).map(row=>projectStaleEspActivity(row));
 }
 
 
@@ -2480,7 +2483,7 @@ export async function getEventDetailById(id) {
     `,
     [id]
   );
-  return r.rows?.[0] || null;
+  return projectStaleEspActivity(r.rows?.[0] || null);
 }
 
 export async function updateEventManualDetail(id, patch = {}) {

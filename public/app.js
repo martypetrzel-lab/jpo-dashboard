@@ -377,7 +377,7 @@ function pickLongestActive(items) {
   let best = null;
   let bestMin = -Infinity;
   for (const it of items || []) {
-    if (!FireWatchData.isActive(it)) continue;
+    if (!FireWatchData.isActive(it) || it.duration_min == null) continue;
     const dm = Number(it.duration_min);
     if (!Number.isFinite(dm)) continue;
     if (dm > bestMin) {
@@ -1290,6 +1290,7 @@ function majorReasonText(it) {
 }
 
 function statusLabelForEvent(it) {
+  if (it?.activity_stale) return "Stav neověřen – zdroj bez aktualizace";
   if (FireWatchData.stateUnconfirmed(it)) return "stav nepotvrzen";
   if (it?.closure_inferred) return "pravděpodobně ukončeno";
   if (it?.manual_status_override === "active") return "ručně nastaveno: probíhá zásah";
@@ -4378,7 +4379,8 @@ async function openEventDetailModal(id) {
         ${eventDetailLine("Stav", FireWatchData.pardubickyOnScene(ev) ? "SaP na místě (síly a prostředky na místě)" : statusLabelForEvent(ev))}
         ${ev.source === "pardubicky" && ev.esp_first_observed_open ? eventDetailLine("První potvrzení aktivity (ESP)", detailDateText(ev.esp_first_observed_at)) : ""}
         ${ev.source === "pardubicky" && ev.esp_closed_observed_at ? eventDetailLine("Potvrzení ukončení (ESP)", detailDateText(ev.esp_closed_observed_at)) : ""}
-        ${ev.manual_status_override ? eventDetailLine("Stav zdroje", ev.source_status || "neznámý") : ""}
+        ${ev.manual_status_override || ev.activity_stale ? eventDetailLine("Poslední stav zdroje", ev.source_status || "neznámý") : ""}
+        ${ev.activity_stale ? eventDetailLine("Poslední potvrzení aktivity", detailDateText(ev.esp_observed_at || ev.first_seen_at)) : ""}
         ${ev.reconciliation_error === "esp_rss_missing" ? eventDetailLine("Ověření zdroje", "Záznam už není v aktuálním RSS; ukončení nebylo potvrzeno.") : ev.source_record_unavailable ? eventDetailLine("Ověření zdroje", "Zdrojový záznam již není dostupný; poslední známý stav byl zachován.") : ev.reconciliation_error ? eventDetailLine("Ověření zdroje", "Dočasně se nepodařilo ověřit; poslední známý stav byl zachován.") : ""}
         ${eventDetailLine("Zdroj / oblast", `${sourceLabel(ev)}${ev.region ? ` · ${ev.region}` : ""}`)}
         ${eventDetailLine("Stanice", ev.station_id ? (ev.station_name || ev.station_id) : "Stanice není v databázi")}
