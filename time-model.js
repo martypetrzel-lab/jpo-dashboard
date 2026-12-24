@@ -1,3 +1,4 @@
+import {isStaleEspActivity,projectStaleEspActivity} from './stale-activity.js';
 import {hasInterruptedObservation,registrationSeconds} from './observation-model.js';
 // RSS and RSS2JSON pubDate represent a source timestamp, never an implicit Prague wall time.
 export function normalizeFeedTimestamp(value) {
@@ -28,6 +29,7 @@ function observedMinutes(from,to) {
   return value>0&&value<=MAX_EVENT_DURATION_MINUTES?value:null;
 }
 export function espObservedSeconds(event={},now=Date.now()) {
+  if(event.activity_stale || isStaleEspActivity(event,now))return null;
   if(event.source && event.source !== 'stredocesky' && !(event.source==='pardubicky' && event.source_kind==='esp'))return null;
   if (!event.esp_observed_at || event.duration_source==='manual' || event.esp_first_observed_open!==true) return null;
   if (event.is_closed) {
@@ -38,6 +40,7 @@ export function espObservedSeconds(event={},now=Date.now()) {
   return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
 }
 export function durationForEvent(event={},now=Date.now()) {
+  if(event.activity_stale || isStaleEspActivity(event,now))return null;
   if(event.source==='pardubicky') { const seconds=espObservedSeconds(event,now);return seconds==null?null:Math.floor(seconds/60); }
   if(event.source && event.source !== 'stredocesky')return null;
   if(event.closure_inferred || event.reconciliation_error==='esp_rss_missing')return null;
@@ -80,6 +83,7 @@ function observedDurationSource(event={}) {
   return null;
 }
 export function annotateEventTime(event={},now=Date.now()) {
+  if(event.activity_stale || isStaleEspActivity(event,now))return {...projectStaleEspActivity(event,now),duration_enabled:false,duration_seconds:null,duration_min:null,duration_source:null,duration_is_estimate:false,start_time_trusted:hasTrustedStart(event),time_label:"Poslední aktualizace zdroje"};
   if(event.source==='pardubicky' && event.source_kind==='esp') {
     const seconds=espObservedSeconds(event,now);
     return {...event,duration_enabled:true,duration_seconds:seconds,duration_min:seconds==null?null:Math.floor(seconds/60),

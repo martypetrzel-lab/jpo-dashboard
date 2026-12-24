@@ -1,7 +1,26 @@
+// Read-only presentation policy for ESP observations. Never mutate the last
+// confirmed source state or create a synthetic closure/end time. A fresh
+// observation automatically restores the original active state.
+export const STALE_ESP_HOURS = 72;
+export const staleEspSql = `(is_closed IS FALSE AND source_kind IS NOT DISTINCT FROM 'esp'
+  AND manual_status_override IS NULL AND status_source IS DISTINCT FROM 'manual'
+  AND COALESCE(esp_observed_at,first_seen_at,created_at) < NOW()-INTERVAL '${STALE_ESP_HOURS} hours')`;
+export function isStaleEspActivity(row={},now=Date.now()) {
+  if(row.is_closed !== false || row.source_kind!=='esp' || row.manual_status_override || row.status_source==='manual')return false;
+  const reference=new Date(row.esp_observed_at ?? row.first_seen_at ?? row.created_at ?? NaN).getTime();
+  return Number.isFinite(reference) && reference < now-STALE_ESP_HOURS*3600000;
+}
+export function projectStaleEspActivity(row,now=Date.now()) {
+  if(!row || !isStaleEspActivity(row,now))return row;
+  return {...row,activity_stale:true,normalized_status:'unknown',status_source:'stale_unconfirmed',
+    status_text:'Stav neověřen – zdroj bez aktualizace',is_carryover_active:false,carryover_days:0,
+    duration_enabled:false,duration_seconds:null,duration_min:null,duration_source:null,duration_is_estimate:false};
+}
+
 const time = value => value == null ? NaN : Date.parse(value);
 const latest = values => Math.max(...values.map(time).filter(Number.isFinite));
 export function staleActivityDecision(row,{now=Date.now(),hours=72}={}) {
-  if(row.source_kind==='esp' && ['stredocesky','pardubicky','praha'].includes(row.source))return null;
+  if(row.source_kind==='esp')return null; // ESP staleness is now projected at read time, never an inferred closure.
   if(row.is_closed || row.closure_inferred || row.manual_status_override || row.source_kind==='manual' || row.status_source==='manual')return null;
   const cutoff=now-Math.max(24,Number(hours)||72)*3600000;
   // Device clocks take precedence over HTTP receipt time. Delayed delivery of

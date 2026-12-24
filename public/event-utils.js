@@ -1,7 +1,7 @@
 /* Shared, DOM-free rules used by the dashboard and tested in Node. */
 (function (scope) {
   function pardubickyOnScene(event) {
-    return event?.source==='pardubicky' && !event.is_closed && !event.manual_status_override
+    return event?.source==='pardubicky' && !stateUnconfirmed(event) && !event.is_closed && !event.manual_status_override
       && /^sap\s+na\s+m[ií]st[eě]$/i.test(String(event.source_status || event.status_text || '').trim());
   }
   function cleanDistrict(value) {
@@ -52,7 +52,7 @@
   }
   function stateUnconfirmed(event) {
     return !!event && !event.manual_status_override &&
-      (event.reconciliation_error === 'esp_rss_missing' ||
+      (event.activity_stale === true || event.reconciliation_error === 'esp_rss_missing' ||
        event.reconciliation_error === 'regional_snapshot_missing' ||
        event.normalized_status === 'unknown');
   }
@@ -72,12 +72,14 @@
     return Number.isSafeInteger(seconds)&&seconds>=0?seconds:null;
   }
   function pardubickySeconds(event,now) {
+    if(stateUnconfirmed(event) || event?.duration_enabled===false)return null;
     if(event.source_kind!=='esp' || event.esp_first_observed_open!==true || !event.esp_observed_at) return null;
     if(event.is_closed) return event.esp_duration_seconds==null ? null : Number(event.esp_duration_seconds);
     const first=Date.parse(event.esp_first_observed_at || '');
     return Number.isFinite(first) && first<=now ? Math.floor((now-first)/1000) : null;
   }
   function duration(event, now = Date.now()) {
+    if(event?.activity_stale)return null;
     if(event?.source==='pardubicky'){const seconds=pardubickySeconds(event,now);return seconds==null?null:Math.floor(seconds/60);}
     if(event?.duration_enabled===false || (event?.source && event.source!=='stredocesky'))return null;
     if (!event || event.closure_inferred) return null;
@@ -119,6 +121,7 @@
     const minutes=Math.floor((now-start)/60000);return minutes>0 && minutes<=4320 ? minutes : null;
   }
   function durationInfo(event,now=Date.now()){
+    if(event?.activity_stale)return {minutes:null,estimate:false,tooltip:'Poslední aktivní stav nebyl déle než 72 hodin ověřen. Ukončení ani délku nelze doložit.'};
     if(event?.source==='pardubicky') {
       const seconds=pardubickySeconds(event,now);
       return {minutes:seconds==null?null:Math.floor(seconds/60),estimate:seconds!=null,
